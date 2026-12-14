@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    username: ${knowledge-compilation-user.datasource.username}
+    password: ${knowledge-compilation-user.datasource.password}
+    url: jdbc:mysql://${knowledge-compilation-user.datasource.host}:${knowledge-compilation-user.datasource.port}/${knowledge-compilation-user.datasource.database}?useSSL=false&connectTimeout=10000&serverTimezone=Asia/Shanghai
+    driver-class-name: ${knowledge-compilation-user.datasource.driver-class-name}
+  redis:
+    host: ${knowledge-compilation-user.redis.host}
+    port: ${knowledge-compilation-user.redis.port}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${knowledge-compilation-user.cloud.nacos.discovery.server-addr}
+  application:
+    name: Knowledge-Compilation-User
+  sms:
+    host: ${knowledge-compilation-user.sms.host}
+    path: ${knowledge-compilation-user.sms.path}
+    method: ${knowledge-compilation-user.sms.method}
+    appcode: ${knowledge-compilation-user.sms.appcode}
+    smsSignId: ${knowledge-compilation-user.sms.smsSignId}
+    templateId: ${knowledge-compilation-user.sms.templateId}
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-value: 1 #逻辑删除值
+      logic-not-delete-value: 0 #逻辑未删除值
+
+server:
+  port: 8080
