@@ -1,0 +1,141 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { api } from './api.js';
+import { validate, validPhone } from './validation.js';
+
+const dialog = ref(null);
+const mode = ref('password');
+const values = reactive({ phone: '', password: '', code: '', confirmPassword: '' });
+const errors = ref({});
+const message = ref('');
+const notice = ref('');
+const busy = ref(false);
+const sending = ref(false);
+const showPassword = ref(false);
+const user = ref(null);
+const loggingOut = ref(false);
+const now = ref(Date.now());
+const cooldowns = ref({});
+let interval;
+try { cooldowns.value = JSON.parse(sessionStorage.getItem('sms-cooldowns') || '{}') || {}; } catch { /* 存储不可用时使用内存倒计时 */ }
+const seconds = computed(() => Math.max(0, Math.ceil(((cooldowns.value[values.phone] || 0) - now.value) / 1000)));
+const isRegister = computed(() => mode.value === 'register');
+const title = computed(() => isRegister.value ? '从这里，开始分享。' : '欢迎回到知集。');
+
+function switchMode(next) {
+  mode.value = next;
+  values.password = ''; values.confirmPassword = ''; values.code = '';
+  errors.value = {}; message.value = ''; notice.value = ''; showPassword.value = false;
+}
+async function openAuth() {
+  switchMode('password');
+  dialog.value.showModal();
+  document.body.style.overflow = 'hidden';
+  await nextTick();
+  document.querySelector('#phone')?.focus();
+}
+function closeAuth() { if (!busy.value && !sending.value) dialog.value.close(); }
+function onClose() {
+  document.body.style.overflow = '';
+  values.password = ''; values.confirmPassword = ''; values.code = '';
+}
+function onCancel(event) { if (busy.value || sending.value) event.preventDefault(); }
+async function sendCode() {
+  errors.value = {}; message.value = ''; notice.value = '';
+  values.phone = values.phone.trim();
+  if (!validPhone(values.phone)) { errors.value.phone = '请输入正确的 11 位中国大陆手机号'; return; }
+  if (seconds.value || sending.value || busy.value) return;
+  sending.value = true;
+  const phone = values.phone;
+  try {
+    const result = await api.sendCode(phone);
+    cooldowns.value = Object.fromEntries(Object.entries(cooldowns.value).filter(([, until]) => until > Date.now()));
+    cooldowns.value[phone] = Date.now() + 60000;
+    now.value = Date.now();
+    try { sessionStorage.setItem('sms-cooldowns', JSON.stringify(cooldowns.value)); } catch { /* 内存倒计时仍有效 */ }
+    notice.value = result.msg || '验证码已发送，5 分钟内有效。';
+    await nextTick(); document.querySelector('#code')?.focus();
+  } catch (error) { message.value = error.message; }
+  finally { sending.value = false; }
+}
+async function submit() {
+  if (busy.value || sending.value) return;
+  values.phone = values.phone.trim();
+  errors.value = validate(values, mode.value); message.value = ''; notice.value = '';
+  if (Object.keys(errors.value).length) {
+    await nextTick(); document.getElementById(Object.keys(errors.value)[0])?.focus(); return;
+  }
+  busy.value = true;
+  try {
+    if (isRegister.value) {
+      await api.register({ phone: values.phone, password: values.password, code: values.code });
+      switchMode('password'); notice.value = '注册成功，请登录你的新账号。';
+    } else {
+      const payload = mode.value === 'password'
+        ? { phone: values.phone, password: values.password, loginType: 'PASSWORD' }
+        : { phone: values.phone, code: values.code, loginType: 'SMS' };
+      const result = await api.login(payload);
+      if (!result.data?.user?.id) throw new Error('登录状态未能确认，请稍后再试。');
+      user.value = result.data.user;
+      dialog.value.close();
+    }
+  } catch (error) { message.value = error.message; }
+  finally { busy.value = false; }
+}
+async function logout() {
+  loggingOut.value = true;
+  try { await api.logout(); user.value = null; notice.value = ''; }
+  catch (error) { notice.value = error.message; }
+  finally { loggingOut.value = false; }
+}
+onMounted(async () => {
+  interval = setInterval(() => { now.value = Date.now(); }, 1000);
+  try { const result = await api.me(); if (result.data?.user?.id) user.value = result.data.user; }
+  catch { /* 访客或会话接口尚未实现均可正常浏览首页 */ }
+});
+onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; });
+</script>
+
+<template>
+  <div class="site-shell">
+    <header class="site-header">
+      <a href="/" class="brand" aria-label="知集首页"><span class="brand-mark">知</span><span>知集<span class="brand-caption">KNOWLEDGE COMPILATION</span></span></a>
+      <nav aria-label="主导航"><a class="nav-current" href="/" aria-current="page">首页</a></nav>
+      <div class="account-actions">
+        <template v-if="user"><span class="user-name">{{ user.nickname || '知集用户' }}</span><button class="button subtle" :disabled="loggingOut" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button></template>
+        <button v-else class="button primary" @click="openAuth">登录 / 注册 <span aria-hidden="true">↗</span></button>
+      </div>
+    </header>
+
+    <main class="home-content">
+      <div class="page-heading"><div><p class="eyebrow">THE KNOWLEDGE FEED</p><h1>每一次分享，都让知识更近一步。</h1></div><span class="public-tag"><i></i>自由浏览 · 无需登录</span></div>
+      <section class="article-section" aria-labelledby="articles-title">
+        <div class="section-heading"><h2 id="articles-title">最新文章</h2><span>按发布时间排序</span></div>
+        <div class="empty-state"><div class="empty-icon" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 48 48" fill="none"><path d="M10 9h19l9 9v21H10V9Z" stroke="currentColor" stroke-width="1.5"/><path d="M29 9v10h9M17 26h14M17 32h9" stroke="currentColor" stroke-width="1.5"/></svg></div><h3>这里，留给下一篇好文章。</h3><p>文章列表即将上线，先随意逛逛吧。</p></div>
+      </section>
+      <p v-if="notice && user" class="page-notice" role="status">{{ notice }}</p>
+    </main>
+    <footer><span>知集 · 记录所知，分享所得。</span><span>一个属于好奇心的地方</span></footer>
+
+    <dialog ref="dialog" class="auth-dialog" aria-labelledby="auth-title" @close="onClose" @cancel="onCancel" @click="event => { if (event.target === dialog) closeAuth(); }">
+      <div class="auth-layout">
+        <aside class="auth-aside"><span class="aside-label">知集 / JOIN THE CONVERSATION</span><div class="orbital-art" aria-hidden="true"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="orbit orbit-three"></span><span class="art-dot"></span><span class="art-word">知</span></div><h2>你的所知，<br>可能是别人的灵感。</h2><p>记录思考，遇见共鸣。<br>让每一个值得分享的想法被看见。</p></aside>
+        <div class="auth-main">
+          <button class="close-button" aria-label="关闭登录注册窗口" :disabled="busy || sending" @click="closeAuth">×</button>
+          <div class="auth-tabs" aria-label="账号操作"><button :class="{ active: !isRegister }" :disabled="busy || sending" @click="switchMode('password')">登录</button><button :class="{ active: isRegister }" :disabled="busy || sending" @click="switchMode('register')">注册</button></div>
+          <h2 id="auth-title">{{ title }}</h2><p class="auth-description">{{ isRegister ? '创建账号，收藏灵感，分享你的见解。' : '登录后，继续你的阅读与分享。' }}</p>
+          <div v-if="!isRegister" class="login-methods"><button :class="{ selected: mode === 'password' }" :disabled="busy || sending" @click="switchMode('password')">密码登录</button><button :class="{ selected: mode === 'sms' }" :disabled="busy || sending" @click="switchMode('sms')">验证码登录</button></div>
+          <form novalidate @submit.prevent="submit">
+            <div class="field"><label for="phone">手机号</label><div class="phone-input" :class="{ invalid: errors.phone }"><span>+86</span><input id="phone" v-model="values.phone" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" placeholder="请输入手机号" :disabled="busy || sending" :aria-invalid="!!errors.phone" aria-describedby="phone-error" /></div><small v-if="errors.phone" id="phone-error" class="field-error">{{ errors.phone }}</small></div>
+            <div v-if="mode !== 'password'" class="field"><label for="code">短信验证码</label><div class="code-row"><input id="code" v-model="values.code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" :disabled="busy" :class="{ invalid: errors.code }" :aria-invalid="!!errors.code" aria-describedby="code-error code-help" /><button type="button" class="code-button" :disabled="busy || sending || seconds > 0" @click="sendCode">{{ sending ? '正在发送…' : seconds > 0 ? `${seconds}s 后重发` : '获取验证码' }}</button></div><small v-if="errors.code" id="code-error" class="field-error">{{ errors.code }}</small><small id="code-help" class="field-help">验证码 5 分钟内有效</small></div>
+            <div v-if="mode !== 'sms'" class="field"><label for="password">{{ isRegister ? '设置密码' : '密码' }}</label><div class="password-input" :class="{ invalid: errors.password }"><input id="password" v-model="values.password" :type="showPassword ? 'text' : 'password'" :autocomplete="isRegister ? 'new-password' : 'current-password'" maxlength="64" :placeholder="isRegister ? '8–64 位，包含字母和数字' : '请输入密码'" :disabled="busy" :aria-invalid="!!errors.password" aria-describedby="password-error" /><button type="button" :aria-label="showPassword ? '隐藏密码' : '显示密码'" :aria-pressed="showPassword" @click="showPassword = !showPassword">{{ showPassword ? '隐藏' : '显示' }}</button></div><small v-if="errors.password" id="password-error" class="field-error">{{ errors.password }}</small></div>
+            <div v-if="isRegister" class="field"><label for="confirmPassword">确认密码</label><input id="confirmPassword" v-model="values.confirmPassword" type="password" autocomplete="new-password" maxlength="64" placeholder="请再次输入密码" :disabled="busy" :class="{ invalid: errors.confirmPassword }" :aria-invalid="!!errors.confirmPassword" aria-describedby="confirm-error" /><small v-if="errors.confirmPassword" id="confirm-error" class="field-error">{{ errors.confirmPassword }}</small></div>
+            <p v-if="message" class="form-message error" role="alert">{{ message }}</p><p v-else-if="notice" class="form-message success" role="status">{{ notice }}</p>
+            <button class="button primary submit-button" :disabled="busy || sending" type="submit">{{ busy ? '正在提交…' : isRegister ? '创建账号' : '登录知集' }}<span v-if="!busy" aria-hidden="true">→</span></button>
+          </form>
+          <p class="guest-note">只想看看？<button :disabled="busy || sending" @click="closeAuth">继续浏览首页</button></p>
+        </div>
+      </div>
+    </dialog>
+  </div>
+</template>
