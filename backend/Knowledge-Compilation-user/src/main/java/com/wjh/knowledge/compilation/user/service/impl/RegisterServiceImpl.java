@@ -1,0 +1,79 @@
+package com.wjh.knowledge.compilation.user.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.wjh.knowledge.compilation.user.constant.RedisKeyConstant;
+import com.wjh.knowledge.compilation.user.dto.RegisterRequestDTO;
+import com.wjh.knowledge.compilation.user.entity.UserAccount;
+import com.wjh.knowledge.compilation.user.entity.UserStats;
+import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
+import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
+import com.wjh.knowledge.compilation.user.service.RegisterService;
+import com.wjh.knowledge.compilation.utils.PhoneUtil;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+/**
+ * @author wjh
+ * @description 用户注册服务实现类
+ * @date 2026/12/14
+ */
+@Service
+@Slf4j
+public class RegisterServiceImpl implements RegisterService {
+
+    @Autowired
+    private UserAccountMapper userAccountMapper;
+    @Autowired
+    private UserStatsMapper userStatsMapper;
+    @Autowired
+    private StringRedisTemplate stringRedisTemplate;
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void register(RegisterRequestDTO registerRequestDTO) {
+        boolean isAvailable = StringUtils.isNoneBlank(registerRequestDTO.getPhone())
+                && StringUtils.isNoneBlank(registerRequestDTO.getPassword())
+                && StringUtils.isNoneBlank(registerRequestDTO.getCode());
+        if (!isAvailable) {
+            throw new RuntimeException("参数不能为空");
+        }
+        if (!PhoneUtil.isValidPhone(registerRequestDTO.getPhone())) {
+            throw new RuntimeException("手机号格式不正确, 请填写正确的手机号");
+        }
+        log.info("开始注册用户, phone: {}, password: {}, code: {}", registerRequestDTO.getPhone(), registerRequestDTO.getPassword(), registerRequestDTO.getCode());
+        int count = userAccountMapper.selectCount(new QueryWrapper<UserAccount>().eq("phone", registerRequestDTO.getPhone()));
+        if (count > 0) {
+            log.warn("用户注册: 该手机号已存在, phone: {}", registerRequestDTO.getPhone());
+            throw new RuntimeException("该手机号已存在");
+        }
+        // 验证码校验
+        String code = stringRedisTemplate.opsForValue().get(RedisKeyConstant.USER_CODE_KEY + registerRequestDTO.getPhone());
+        if (!registerRequestDTO.getCode().equals(code)) {
+            log.warn("用户注册: 验证码错误, phone: {}", registerRequestDTO.getPhone());
+            throw new RuntimeException("验证码错误");
+        }
+        // 删除验证码
+        stringRedisTemplate.delete(RedisKeyConstant.USER_CODE_KEY + registerRequestDTO.getPhone());
+        log.info("用户注册: 验证码已删除, phone: {}", registerRequestDTO.getPhone());
+        // 添加用户
+        UserAccount userAccount = new UserAccount();
+        userAccount.setPhone(registerRequestDTO.getPhone());
+        BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+        userAccount.setPasswordHash(passwordEncoder.encode(registerRequestDTO.getPassword()));
+        userAccount.setNickname(UUID.randomUUID().toString().substring(0, 8));
+        userAccountMapper.insert(userAccount);
+        // 添加用户额外信息
+        UserStats userStats = new UserStats();
+        userStats.setUserId(userAccount.getId());
+        userStatsMapper.insert(userStats);
+        log.info("用户注册: 用户已添加, userId: {}", userAccount.getId());
+        log.info("用户注册: 用户额外信息已添加, userId: {}", userAccount.getId());
+    }
+}
