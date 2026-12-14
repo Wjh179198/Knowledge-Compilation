@@ -1,4 +1,7 @@
 spring:
+  # 默认激活 dev 环境，运行配置未显式指定 profile 时兜底（可用 --spring.profiles.active=xxx 覆盖）
+  profiles:
+    active: dev
   datasource:
     username: ${knowledge-compilation-user.datasource.username}
     password: ${knowledge-compilation-user.datasource.password}

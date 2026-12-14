@@ -1,4 +1,4 @@
-package com.wjh.knowledge.compilation.utils;
+package com.wjh.knowledge.compilation.user.utils;
 
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;

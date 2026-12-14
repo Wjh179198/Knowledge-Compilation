@@ -16,7 +16,7 @@ public class RegisterController {
     @Autowired
     private RegisterService registerService;
 
-    @PostMapping("/sendCode")
+    @PostMapping("/register")
     public Result<String> register(@RequestBody RegisterRequestDTO registerRequestDTO) {
         try {
             registerService.register(registerRequestDTO);

@@ -8,9 +8,9 @@ import com.wjh.knowledge.compilation.user.entity.UserStats;
 import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
 import com.wjh.knowledge.compilation.user.service.RegisterService;
-import com.wjh.knowledge.compilation.utils.PhoneUtil;
+import com.wjh.knowledge.compilation.user.utils.PhoneUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -38,9 +38,9 @@ public class RegisterServiceImpl implements RegisterService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void register(RegisterRequestDTO registerRequestDTO) {
-        boolean isAvailable = StringUtils.isNoneBlank(registerRequestDTO.getPhone())
-                && StringUtils.isNoneBlank(registerRequestDTO.getPassword())
-                && StringUtils.isNoneBlank(registerRequestDTO.getCode());
+        boolean isAvailable = StringUtils.isNotBlank(registerRequestDTO.getPhone())
+                && StringUtils.isNotBlank(registerRequestDTO.getPassword())
+                && StringUtils.isNotBlank(registerRequestDTO.getCode());
         if (!isAvailable) {
             throw new RuntimeException("参数不能为空");
         }

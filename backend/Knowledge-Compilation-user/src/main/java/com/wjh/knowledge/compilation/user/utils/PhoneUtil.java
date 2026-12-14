@@ -1,6 +1,6 @@
-package com.wjh.knowledge.compilation.utils;
+package com.wjh.knowledge.compilation.user.utils;
 
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang.StringUtils;
 
 import java.util.regex.Pattern;
 

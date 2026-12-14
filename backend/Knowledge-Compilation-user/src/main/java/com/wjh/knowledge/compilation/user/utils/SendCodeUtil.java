@@ -1,4 +1,4 @@
-package com.wjh.knowledge.compilation.utils;
+package com.wjh.knowledge.compilation.user.utils;
 
 import com.wjh.knowledge.compilation.user.properties.SmsProperties;
 import org.apache.http.HttpResponse;
