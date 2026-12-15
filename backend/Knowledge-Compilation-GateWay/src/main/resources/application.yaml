@@ -1,0 +1,26 @@
+server:
+  port: ${knowledge-compilation-gateway.server.port}
+
+spring:
+  profiles:
+    active: dev
+  application:
+    name: Knowledge-Compilation-GateWay
+  redis:
+    host: ${knowledge-compilation-gateway.redis.host}
+    port: ${knowledge-compilation-gateway.redis.port}
+    database: ${knowledge-compilation-gateway.redis.database}
+    password: ${knowledge-compilation-gateway.redis.password}
+    timeout: ${knowledge-compilation-gateway.redis.timeout}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${knowledge-compilation-gateway.cloud.nacos.discovery.server-addr}
+    gateway:
+      default-filters:
+        - name: TokenValidate
+      routes:
+        - id: knowledge-compilation-user
+          uri: ${knowledge-compilation-gateway.cloud.gateway.user-uri}
+          predicates:
+            - Path=${knowledge-compilation-gateway.cloud.gateway.user-path}
