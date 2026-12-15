@@ -1,8 +1,10 @@
 package com.wjh.knowledge.compilation.user.service.impl;
 
+import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.wjh.knowledge.compilation.user.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.user.dto.LoginRequestDTO;
+import com.wjh.knowledge.compilation.user.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.user.entity.UserAccount;
 import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.service.LoginStrategy;
@@ -10,6 +12,7 @@ import com.wjh.knowledge.compilation.user.utils.PhoneUtil;
 import com.wjh.knowledge.compilation.user.vo.LoginResponseVO;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.StringUtils;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -67,7 +70,9 @@ public class PasswordLoginStrategy implements LoginStrategy {
         }
         String token = UUID.randomUUID().toString().substring(0, 16);
         try {
-            stringRedisTemplate.opsForValue().set(RedisKeyConstant.USER_LOGIN_TOKEN_KEY + token, token, RedisKeyConstant.USER_LOGIN_TOKEN_EXPIRE, TimeUnit.MINUTES);
+            UserContextDTO userContextDTO = new UserContextDTO();
+            BeanUtils.copyProperties(userAccount, userContextDTO);
+            stringRedisTemplate.opsForValue().set(RedisKeyConstant.USER_LOGIN_TOKEN_KEY + token, JSON.toJSONString(userContextDTO), RedisKeyConstant.USER_LOGIN_TOKEN_EXPIRE, TimeUnit.MINUTES);
         } catch (Exception e) {
             log.error("用户登录, 生成token失败", e);
             throw new RuntimeException("服务器繁忙, 请稍后再试");
