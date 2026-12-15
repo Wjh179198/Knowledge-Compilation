@@ -38,11 +38,16 @@ public class TokenValidateGatewayFilterFactory
         extends AbstractGatewayFilterFactory<TokenValidateGatewayFilterFactory.Config> {
 
     public static final String USER_CONTEXT_HEADER = "X-User-Context";
+
     private static final String TOKEN_KEY_PREFIX = "user:login:token:";
+
     private static final Pattern BEARER = Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)",
             Pattern.CASE_INSENSITIVE);
+
     private final StringRedisTemplate redis;
+
     private Set<String> whitelist = Collections.emptySet();
+
     private long tokenIdleTimeoutMinutes = 30;
 
     public TokenValidateGatewayFilterFactory(StringRedisTemplate redis) {
