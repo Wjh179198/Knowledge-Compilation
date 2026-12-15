@@ -45,7 +45,7 @@ test('会话恢复和退出携带 Bearer token，并识别后端会话失效', a
     assert.equal(options.method, 'POST');
     return new Response(JSON.stringify({ code: 401 }));
   });
-  assert.equal((await api.me('example-token')).data.user.id, '1');
+  assert.equal((await api.me('example-token')).id, '1');
   await assert.rejects(api.logout('example-token'), { status: 401 });
 });
 test('网络错误与接口缺失可以得到可读反馈', async () => {

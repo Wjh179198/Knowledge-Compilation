@@ -38,6 +38,18 @@ function setSession(nextToken, nextUser = null) {
   }
 }
 
+async function loadCurrentUser(accessToken) {
+  const version = sessionVersion;
+  try {
+    const profile = await api.me(accessToken);
+    if (sessionVersion === version) setSession(accessToken, profile);
+  } catch (error) {
+    if (sessionVersion !== version) return;
+    if (error.status === 401) setSession('');
+    accountNotice.value = error.message;
+  }
+}
+
 function switchMode(next) {
   mode.value = next;
   values.password = ''; values.confirmPassword = ''; values.code = '';
@@ -94,6 +106,7 @@ async function submit() {
       const session = await api.login(payload);
       setSession(session.token, session.user ?? {});
       dialog.value.close();
+      void loadCurrentUser(session.token);
     }
   } catch (error) { message.value = error.message; }
   finally { busy.value = false; }
@@ -114,14 +127,7 @@ onMounted(async () => {
   interval = setInterval(() => { now.value = Date.now(); }, 1000);
   let savedToken;
   try { savedToken = sessionStorage.getItem(sessionKey); } catch { return; }
-  if (!savedToken) return;
-  const version = sessionVersion;
-  try {
-    const result = await api.me(savedToken);
-    if (sessionVersion === version && result.data?.user) setSession(savedToken, result.data.user);
-  } catch (error) {
-    if (sessionVersion === version && error.status === 401) setSession('');
-  }
+  if (savedToken) await loadCurrentUser(savedToken);
 });
 onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; });
 </script>
@@ -132,7 +138,11 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
       <a href="/" class="brand" aria-label="知集首页"><span class="brand-mark">知</span><span>知集<span class="brand-caption">KNOWLEDGE COMPILATION</span></span></a>
       <nav aria-label="主导航"><a class="nav-current" href="/" aria-current="page">首页</a></nav>
       <div class="account-actions">
-        <template v-if="user"><span class="user-name">{{ user.nickname || '知集用户' }}</span><button class="button subtle" :disabled="loggingOut" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button></template>
+        <template v-if="user">
+          <img v-if="user.avatarUrl" class="user-avatar" :src="user.avatarUrl" alt="" width="32" height="32" referrerpolicy="no-referrer" />
+          <span class="user-name">{{ user.nickname || '知集用户' }}</span>
+          <button class="button subtle" :disabled="loggingOut" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button>
+        </template>
         <button v-else class="button primary" @click="openAuth">登录 / 注册 <span aria-hidden="true">↗</span></button>
       </div>
     </header>

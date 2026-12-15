@@ -51,7 +51,12 @@ export function createApi(fetcher = globalThis.fetch) {
       return result.data;
     },
     register: body => request('/register', { method: 'POST', body }),
-    me: token => request('/me', { token }),
+    async me(token) {
+      const result = await request('/me', { token });
+      const user = result.data?.user;
+      if (!user?.id) throw new ApiError('服务未返回有效的用户资料。');
+      return user;
+    },
     logout: token => request('/logout', { method: 'POST', token }),
   };
 }
