@@ -62,6 +62,7 @@ public class PasswordLoginStrategy implements LoginStrategy {
         if (!passwordEncoder.matches(password, userAccount.getPasswordHash())) {
             log.warn("手机号为{}的用户登录, 密码错误", phone);
             stringRedisTemplate.opsForValue().increment(RedisKeyConstant.USER_LOGIN_ERROR_PASSWORD_KEY + phone, 1L);
+            stringRedisTemplate.expire(RedisKeyConstant.USER_LOGIN_ERROR_PASSWORD_KEY + phone, RedisKeyConstant.USER_LOGIN_ERROR_PASSWORD_EXPIRE, TimeUnit.MINUTES);
             throw new RuntimeException("登录失败, 密码错误");
         }
         String token = UUID.randomUUID().toString().substring(0, 16);
