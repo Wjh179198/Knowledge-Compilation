@@ -54,8 +54,7 @@ public class UserController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Result<String>> logout(
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+    public ResponseEntity<Result<String>> logout(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         Matcher token = BEARER_TOKEN.matcher(authorization == null ? "" : authorization);
         if (UserContext.getUserContext() == null || !token.matches()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

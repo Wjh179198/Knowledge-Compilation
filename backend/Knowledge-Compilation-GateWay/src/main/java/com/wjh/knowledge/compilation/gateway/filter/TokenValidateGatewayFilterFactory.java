@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,6 +43,7 @@ public class TokenValidateGatewayFilterFactory
             Pattern.CASE_INSENSITIVE);
     private final StringRedisTemplate redis;
     private Set<String> whitelist = Collections.emptySet();
+    private long tokenIdleTimeoutMinutes = 30;
 
     public TokenValidateGatewayFilterFactory(StringRedisTemplate redis) {
         super(Config.class);
@@ -50,6 +52,13 @@ public class TokenValidateGatewayFilterFactory
 
     public void setWhitelist(Set<String> whitelist) {
         this.whitelist = new HashSet<>(whitelist);
+    }
+
+    public void setTokenIdleTimeoutMinutes(long tokenIdleTimeoutMinutes) {
+        if (tokenIdleTimeoutMinutes <= 0) {
+            throw new IllegalArgumentException("Token idle timeout must be positive");
+        }
+        this.tokenIdleTimeoutMinutes = tokenIdleTimeoutMinutes;
     }
 
     @Override
@@ -68,11 +77,9 @@ public class TokenValidateGatewayFilterFactory
                 return reject(exchange, HttpStatus.UNAUTHORIZED, "请先登录");
             }
 
-            // StringRedisTemplate 是阻塞式客户端，在工作线程中执行 Redis 查询。
-            return Mono.fromCallable(() -> redis.opsForValue().get(TOKEN_KEY_PREFIX + token))
+            // Redis 查询和续期都在工作线程执行。
+            return Mono.fromCallable(() -> loadAndRenewContext(token))
                     .subscribeOn(Schedulers.elastic())
-                    .map(this::toContextHeader)
-                    .defaultIfEmpty("")
                     .onErrorResume(error -> reject(exchange, HttpStatus.SERVICE_UNAVAILABLE, "认证服务暂时不可用")
                             .then(Mono.<String>empty()))
                     .flatMap(context -> {
@@ -94,6 +101,21 @@ public class TokenValidateGatewayFilterFactory
         }
         Matcher matcher = BEARER.matcher(values.get(0));
         return matcher.matches() ? matcher.group(1) : null;
+    }
+
+    private String loadAndRenewContext(String token) {
+        String key = TOKEN_KEY_PREFIX + token;
+        String storedContext = redis.opsForValue().get(key);
+        if (storedContext == null) {
+            return "";
+        }
+        String context = toContextHeader(storedContext);
+        if (context.isEmpty()) {
+            return "";
+        }
+        // 只更新现存键的过期时间。读完后若恰好注销或过期，续期失败并拒绝本次请求。
+        return Boolean.TRUE.equals(redis.expire(key, tokenIdleTimeoutMinutes, TimeUnit.MINUTES))
+                ? context : "";
     }
 
     private String toContextHeader(String storedContext) {
