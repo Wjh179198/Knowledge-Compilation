@@ -42,9 +42,13 @@ public class UserController {
     }
 
     @PutMapping("/me/password")
-    public Result<String> updatePassword (@RequestBody UpdatePasswordRequestDTO updatePasswordRequestDTO) {
+    public Result<String> updatePassword (@RequestBody UpdatePasswordRequestDTO updatePasswordRequestDTO, @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        Matcher token = BEARER_TOKEN.matcher(authorization == null ? "" : authorization);
+        if (UserContext.getUserContext() == null || !token.matches()) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
         try {
-            userService.updatePassword(updatePasswordRequestDTO);
+            userService.updatePassword(updatePasswordRequestDTO, token.group(1));
         } catch (RuntimeException e) {
             return Result.error(e.getMessage(), 400);
         } catch (Exception e) {
