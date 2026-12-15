@@ -9,10 +9,14 @@ const values = reactive({ phone: '', password: '', code: '', confirmPassword: ''
 const errors = ref({});
 const message = ref('');
 const notice = ref('');
+const accountNotice = ref('');
 const busy = ref(false);
 const sending = ref(false);
 const showPassword = ref(false);
 const user = ref(null);
+const token = ref('');
+const sessionKey = 'knowledge-compilation:access-token';
+let sessionVersion = 0;
 const loggingOut = ref(false);
 const now = ref(Date.now());
 const cooldowns = ref({});
@@ -22,12 +26,25 @@ const seconds = computed(() => Math.max(0, Math.ceil(((cooldowns.value[values.ph
 const isRegister = computed(() => mode.value === 'register');
 const title = computed(() => isRegister.value ? '从这里，开始分享。' : '欢迎回到知集。');
 
+function setSession(nextToken, nextUser = null) {
+  sessionVersion++;
+  token.value = nextToken;
+  user.value = nextUser;
+  try {
+    if (nextToken) sessionStorage.setItem(sessionKey, nextToken);
+    else sessionStorage.removeItem(sessionKey);
+  } catch {
+    // 浏览器禁用存储时，会话保留到当前页面关闭或刷新。
+  }
+}
+
 function switchMode(next) {
   mode.value = next;
   values.password = ''; values.confirmPassword = ''; values.code = '';
   errors.value = {}; message.value = ''; notice.value = ''; showPassword.value = false;
 }
 async function openAuth() {
+  accountNotice.value = '';
   switchMode('password');
   dialog.value.showModal();
   document.body.style.overflow = 'hidden';
@@ -74,9 +91,8 @@ async function submit() {
       const payload = mode.value === 'password'
         ? { phone: values.phone, password: values.password, loginType: 'PASSWORD' }
         : { phone: values.phone, code: values.code, loginType: 'SMS' };
-      const result = await api.login(payload);
-      if (!result.data?.user?.id) throw new Error('登录状态未能确认，请稍后再试。');
-      user.value = result.data.user;
+      const session = await api.login(payload);
+      setSession(session.token, session.user ?? {});
       dialog.value.close();
     }
   } catch (error) { message.value = error.message; }
@@ -84,14 +100,28 @@ async function submit() {
 }
 async function logout() {
   loggingOut.value = true;
-  try { await api.logout(); user.value = null; notice.value = ''; }
-  catch (error) { notice.value = error.message; }
+  try {
+    await api.logout(token.value);
+    setSession('');
+    accountNotice.value = '';
+  } catch (error) {
+    if (error.status === 401) setSession('');
+    accountNotice.value = error.message;
+  }
   finally { loggingOut.value = false; }
 }
 onMounted(async () => {
   interval = setInterval(() => { now.value = Date.now(); }, 1000);
-  try { const result = await api.me(); if (result.data?.user?.id) user.value = result.data.user; }
-  catch { /* 访客或会话接口尚未实现均可正常浏览首页 */ }
+  let savedToken;
+  try { savedToken = sessionStorage.getItem(sessionKey); } catch { return; }
+  if (!savedToken) return;
+  const version = sessionVersion;
+  try {
+    const result = await api.me(savedToken);
+    if (sessionVersion === version && result.data?.user) setSession(savedToken, result.data.user);
+  } catch (error) {
+    if (sessionVersion === version && error.status === 401) setSession('');
+  }
 });
 onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; });
 </script>
@@ -113,7 +143,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
         <div class="section-heading"><h2 id="articles-title">最新文章</h2><span>按发布时间排序</span></div>
         <div class="empty-state"><div class="empty-icon" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 48 48" fill="none"><path d="M10 9h19l9 9v21H10V9Z" stroke="currentColor" stroke-width="1.5"/><path d="M29 9v10h9M17 26h14M17 32h9" stroke="currentColor" stroke-width="1.5"/></svg></div><h3>这里，留给下一篇好文章。</h3><p>文章列表即将上线，先随意逛逛吧。</p></div>
       </section>
-      <p v-if="notice && user" class="page-notice" role="status">{{ notice }}</p>
+      <p v-if="accountNotice" class="page-notice" role="status">{{ accountNotice }}</p>
     </main>
     <footer><span>知集 · 记录所知，分享所得。</span><span>一个属于好奇心的地方</span></footer>
 

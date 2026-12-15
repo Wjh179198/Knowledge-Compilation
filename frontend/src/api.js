@@ -5,18 +5,26 @@ export class ApiError extends Error {
 }
 
 export function createApi(fetcher = globalThis.fetch) {
-  async function request(path, { method = 'GET', body, form = false } = {}) {
+  async function request(path, { method = 'GET', body, form = false, token } = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
+    const headers = {};
+    if (body) {
+      headers['Content-Type'] = form ? 'application/x-www-form-urlencoded;charset=UTF-8' : 'application/json';
+    }
+    if (token) headers.Authorization = `Bearer ${token}`;
     try {
       const response = await fetcher(`${BASE}${path}`, {
         method,
-        credentials: 'include',
+        credentials: 'omit',
         signal: controller.signal,
-        headers: body ? { 'Content-Type': form ? 'application/x-www-form-urlencoded;charset=UTF-8' : 'application/json' } : {},
+        headers,
         body: body ? (form ? new URLSearchParams(body).toString() : JSON.stringify(body)) : undefined,
       });
       const payload = await response.json().catch(() => null);
+      if (response.status === 401 || payload?.code === 401) {
+        throw new ApiError(payload?.msg || '登录状态已失效，请重新登录。', 401);
+      }
       if (!response.ok) {
         const fallback = response.status === 404 ? '该功能暂未开放，请稍后再试。' : '服务暂时不可用，请稍后重试。';
         throw new ApiError(payload?.msg || fallback, response.status);
@@ -34,10 +42,17 @@ export function createApi(fetcher = globalThis.fetch) {
   }
   return {
     sendCode: phone => request('/sendCode', { method: 'POST', body: { phone }, form: true }),
-    login: body => request('/login', { method: 'POST', body }),
+    async login(body) {
+      const result = await request('/login', { method: 'POST', body });
+      const token = result.data?.token;
+      if (typeof token !== 'string' || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
+        throw new ApiError('服务未返回有效的登录凭证，请稍后重试。');
+      }
+      return result.data;
+    },
     register: body => request('/register', { method: 'POST', body }),
-    me: () => request('/me'),
-    logout: () => request('/logout', { method: 'POST' }),
+    me: token => request('/me', { token }),
+    logout: token => request('/logout', { method: 'POST', token }),
   };
 }
 
