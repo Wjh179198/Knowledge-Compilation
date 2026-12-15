@@ -15,6 +15,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /**
  * @description 短信登录策略
@@ -58,6 +59,12 @@ public class CodeLoginStrategy implements LoginStrategy {
         }
         log.info("手机号为{}的用户登录成功", phone);
         String token = UUID.randomUUID().toString().substring(0, 16);
+        try {
+            stringRedisTemplate.opsForValue().set(RedisKeyConstant.USER_LOGIN_TOKEN_KEY + token, token, RedisKeyConstant.USER_LOGIN_TOKEN_EXPIRE, TimeUnit.MINUTES);
+        } catch (Exception e) {
+            log.error("用户登录, 生成token失败", e);
+            throw new RuntimeException("服务器繁忙, 请稍后再试");
+        }
         return LoginResponseVO.builder()
                 .token(token)
                 .user(LoginResponseVO.User.builder().id(userAccount.getId()).nickname(userAccount.getNickname()).build())
