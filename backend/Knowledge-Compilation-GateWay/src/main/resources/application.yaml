@@ -24,3 +24,8 @@ spring:
           uri: ${knowledge-compilation-gateway.cloud.gateway.user-uri}
           predicates:
             - Path=${knowledge-compilation-gateway.cloud.gateway.user-path}
+        - id: knowledge-compilation-upload
+          uri: ${knowledge-compilation-gateway.cloud.gateway.user-uri}
+          predicates:
+            - Path=${knowledge-compilation-gateway.cloud.gateway.upload-path}
+            - Method=POST

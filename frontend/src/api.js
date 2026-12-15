@@ -1,25 +1,35 @@
+import { validAvatarUrl } from './validation.js';
+
 const BASE = '/knowledge/compilation/user';
+const COMMON_BASE = '/knowledge/compilation/common';
+
+function readUser(result) {
+  const user = result.data?.user;
+  if (!user?.id) throw new ApiError('服务未返回有效的用户资料。');
+  return user;
+}
 
 export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.status = status; }
 }
 
 export function createApi(fetcher = globalThis.fetch) {
-  async function request(path, { method = 'GET', body, form = false, token } = {}) {
+  async function request(path, { base = BASE, method = 'GET', body, form = false, token } = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     const headers = {};
-    if (body) {
+    const multipart = body instanceof FormData;
+    if (body && !multipart) {
       headers['Content-Type'] = form ? 'application/x-www-form-urlencoded;charset=UTF-8' : 'application/json';
     }
     if (token) headers.Authorization = `Bearer ${token}`;
     try {
-      const response = await fetcher(`${BASE}${path}`, {
+      const response = await fetcher(`${base}${path}`, {
         method,
         credentials: 'omit',
         signal: controller.signal,
         headers,
-        body: body ? (form ? new URLSearchParams(body).toString() : JSON.stringify(body)) : undefined,
+        body: multipart ? body : body && (form ? new URLSearchParams(body).toString() : JSON.stringify(body)),
       });
       const payload = await response.json().catch(() => null);
       if (response.status === 401 || payload?.code === 401) {
@@ -52,11 +62,21 @@ export function createApi(fetcher = globalThis.fetch) {
     },
     register: body => request('/register', { method: 'POST', body }),
     async me(token) {
-      const result = await request('/me', { token });
-      const user = result.data?.user;
-      if (!user?.id) throw new ApiError('服务未返回有效的用户资料。');
-      return user;
+      return readUser(await request('/me', { token }));
     },
+    async updateProfile(token, userId, profile) {
+      const body = { ...profile, userId: String(userId) };
+      return readUser(await request('/me/profile', { method: 'PUT', token, body }));
+    },
+    async uploadAvatar(token, file) {
+      const body = new FormData();
+      body.append('file', file);
+      const result = await request('/upload', { base: COMMON_BASE, method: 'POST', body, token });
+      const url = [result.data, result.msg].find(validAvatarUrl);
+      if (!url) throw new ApiError('上传接口未返回有效的头像地址。');
+      return url;
+    },
+    changePassword: (token, body) => request('/me/password', { method: 'PUT', token, body }),
     logout: token => request('/logout', { method: 'POST', token }),
   };
 }

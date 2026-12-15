@@ -23,6 +23,11 @@ spring:
     appcode: ${knowledge-compilation-user.sms.appcode}
     smsSignId: ${knowledge-compilation-user.sms.smsSignId}
     templateId: ${knowledge-compilation-user.sms.templateId}
+  alioss:
+    endpoint: ${knowledge-compilation-user.alioss.endpoint}
+    access-key-id: ${knowledge-compilation-user.alioss.access-key-id}
+    access-key-secret: ${knowledge-compilation-user.alioss.access-key-secret}
+    bucket-name: ${knowledge-compilation-user.alioss.bucket-name}
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml

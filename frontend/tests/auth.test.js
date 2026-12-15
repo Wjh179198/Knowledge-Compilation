@@ -48,6 +48,43 @@ test('会话恢复和退出携带 Bearer token，并识别后端会话失效', a
   assert.equal((await api.me('example-token')).id, '1');
   await assert.rejects(api.logout('example-token'), { status: 401 });
 });
+
+test('账号修改请求使用网关鉴权和约定的 JSON 字段', async () => {
+  const userId = '9007199254740993';
+  const profile = { nickname: '知集用户', avatarUrl: null, bio: '简介' };
+  const passwords = { oldPassword: 'OldExample123', newPassword: 'NewExample123' };
+  const api = createApi(async (url, options) => {
+    assert.equal(options.method, 'PUT');
+    assert.equal(options.headers.Authorization, 'Bearer example-token');
+    assert.equal(options.headers['Content-Type'], 'application/json');
+    const body = JSON.parse(options.body);
+    if (url.endsWith('/me/profile')) {
+      assert.deepEqual(body, { ...profile, userId });
+      return new Response(JSON.stringify({ code: 200, data: { user: { id: '1', ...profile } } }));
+    }
+    assert.ok(url.endsWith('/me/password'));
+    assert.deepEqual(body, passwords);
+    return new Response(JSON.stringify({ code: 400, msg: '原密码不正确' }));
+  });
+  assert.equal((await api.updateProfile('example-token', userId, profile)).nickname, profile.nickname);
+  await assert.rejects(api.changePassword('example-token', passwords), /原密码不正确/);
+});
+
+test('头像用 multipart 文件字段上传，并读取 CommonController 返回的图片地址', async () => {
+  const url = 'https://example.com/avatar.png';
+  const api = createApi(async (path, options) => {
+    assert.equal(path, '/knowledge/compilation/common/upload');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, 'Bearer example-token');
+    assert.equal(options.headers['Content-Type'], undefined);
+    const file = options.body.get('file');
+    assert.equal(file.name, 'avatar.png');
+    assert.equal(await file.text(), 'test-image');
+    return new Response(JSON.stringify({ code: 200, msg: url, data: null }));
+  });
+  const file = new File(['test-image'], 'avatar.png', { type: 'image/png' });
+  assert.equal(await api.uploadAvatar('example-token', file), url);
+});
 test('网络错误与接口缺失可以得到可读反馈', async () => {
   await assert.rejects(createApi(async () => { throw new TypeError('fetch failed'); }).me(), /无法连接/);
   await assert.rejects(createApi(async () => new Response('', { status: 404 })).register({}), /暂未开放/);

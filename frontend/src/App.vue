@@ -1,9 +1,12 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
+import AccountSettings from './AccountSettings.vue';
 import { api } from './api.js';
 import { validate, validPhone } from './validation.js';
 
 const dialog = ref(null);
+const accountMenu = ref(null);
+const settings = ref(null);
 const mode = ref('password');
 const values = reactive({ phone: '', password: '', code: '', confirmPassword: '' });
 const errors = ref({});
@@ -18,6 +21,7 @@ const token = ref('');
 const sessionKey = 'knowledge-compilation:access-token';
 let sessionVersion = 0;
 const loggingOut = ref(false);
+const openingSettings = ref(false);
 const now = ref(Date.now());
 const cooldowns = ref({});
 let interval;
@@ -112,17 +116,45 @@ async function submit() {
   finally { busy.value = false; }
 }
 async function logout() {
+  accountMenu.value.open = false;
   loggingOut.value = true;
   try {
     await api.logout(token.value);
     setSession('');
-    accountNotice.value = '';
+    accountNotice.value = '已退出登录。';
   } catch (error) {
     if (error.status === 401) setSession('');
     accountNotice.value = error.message;
   }
   finally { loggingOut.value = false; }
 }
+
+async function openSettings(mode) {
+  accountMenu.value.open = false;
+  accountNotice.value = '';
+  if (mode === 'profile' && !Object.prototype.hasOwnProperty.call(user.value, 'bio')) {
+    openingSettings.value = true;
+    try {
+      await loadCurrentUser(token.value);
+      if (!user.value || !Object.prototype.hasOwnProperty.call(user.value, 'bio')) return;
+      await nextTick();
+    } finally {
+      openingSettings.value = false;
+    }
+  }
+  settings.value?.open(mode);
+}
+
+function profileSaved(profile) {
+  setSession(token.value, profile);
+  accountNotice.value = '个人资料已保存。';
+}
+
+function clearSession(message) {
+  setSession('');
+  accountNotice.value = message;
+}
+
 onMounted(async () => {
   interval = setInterval(() => { now.value = Date.now(); }, 1000);
   let savedToken;
@@ -138,11 +170,18 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
       <a href="/" class="brand" aria-label="知集首页"><span class="brand-mark">知</span><span>知集<span class="brand-caption">KNOWLEDGE COMPILATION</span></span></a>
       <nav aria-label="主导航"><a class="nav-current" href="/" aria-current="page">首页</a></nav>
       <div class="account-actions">
-        <template v-if="user">
-          <img v-if="user.avatarUrl" class="user-avatar" :src="user.avatarUrl" alt="" width="32" height="32" referrerpolicy="no-referrer" />
-          <span class="user-name">{{ user.nickname || '知集用户' }}</span>
-          <button class="button subtle" :disabled="loggingOut" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button>
-        </template>
+        <details v-if="user" ref="accountMenu" class="account-menu">
+          <summary class="button subtle">
+            <img v-if="user.avatarUrl" class="user-avatar" :src="user.avatarUrl" alt="" width="32" height="32" referrerpolicy="no-referrer" />
+            <span class="user-name">{{ user.nickname || '知集用户' }}</span>
+            <span aria-hidden="true">⌄</span>
+          </summary>
+          <div class="account-menu-actions">
+            <button :disabled="loggingOut || openingSettings" @click="openSettings('profile')">{{ openingSettings ? '正在读取资料…' : '编辑个人资料' }}</button>
+            <button :disabled="loggingOut || openingSettings" @click="openSettings('password')">修改密码</button>
+            <button :disabled="loggingOut || openingSettings" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button>
+          </div>
+        </details>
         <button v-else class="button primary" @click="openAuth">登录 / 注册 <span aria-hidden="true">↗</span></button>
       </div>
     </header>
@@ -156,6 +195,11 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
       <p v-if="accountNotice" class="page-notice" role="status">{{ accountNotice }}</p>
     </main>
     <footer><span>知集 · 记录所知，分享所得。</span><span>一个属于好奇心的地方</span></footer>
+
+    <AccountSettings v-if="user" ref="settings" :user="user" :token="token"
+                     @profile-saved="profileSaved"
+                     @password-changed="clearSession('密码已修改，请使用新密码重新登录。')"
+                     @unauthorized="clearSession" />
 
     <dialog ref="dialog" class="auth-dialog" aria-labelledby="auth-title" @close="onClose" @cancel="onCancel" @click="event => { if (event.target === dialog) closeAuth(); }">
       <div class="auth-layout">
