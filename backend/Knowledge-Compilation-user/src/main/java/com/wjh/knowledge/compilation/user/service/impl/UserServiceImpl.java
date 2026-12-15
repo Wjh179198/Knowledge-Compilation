@@ -49,7 +49,7 @@ public class UserServiceImpl implements UserService{
     }
 
     @Override
-    public void updatePassword(UpdatePasswordRequestDTO updatePasswordRequestDTO) {
+    public void updatePassword(UpdatePasswordRequestDTO updatePasswordRequestDTO, String token) {
         UserContextDTO userContext = UserContext.getUserContext();
         Long userId = userContext.getId();
         UserAccount userAccount = userAccountMapper.selectOne(new QueryWrapper<UserAccount>().eq("id", userId));
@@ -60,6 +60,7 @@ public class UserServiceImpl implements UserService{
         }
         userAccount.setPasswordHash(passwordEncoder.encode(updatePasswordRequestDTO.getNewPassword()));
         userAccountMapper.updateById(userAccount);
+        stringRedisTemplate.delete(RedisKeyConstant.USER_LOGIN_TOKEN_KEY + token);
     }
 
     @Override

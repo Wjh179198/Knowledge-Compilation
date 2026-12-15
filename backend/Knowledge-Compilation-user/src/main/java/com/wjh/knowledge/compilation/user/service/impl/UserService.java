@@ -8,7 +8,7 @@ public interface UserService {
 
     CurrentUserVO updateProfile(UpdateProfileRequestDTO updateProfileRequestDTO);
 
-    void updatePassword(UpdatePasswordRequestDTO updatePasswordRequestDTO);
+    void updatePassword(UpdatePasswordRequestDTO updatePasswordRequestDTO, String token);
 
     void logout(String token);
 
