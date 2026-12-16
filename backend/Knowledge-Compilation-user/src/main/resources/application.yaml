@@ -28,6 +28,12 @@ spring:
     access-key-id: ${knowledge-compilation-user.alioss.access-key-id}
     access-key-secret: ${knowledge-compilation-user.alioss.access-key-secret}
     bucket-name: ${knowledge-compilation-user.alioss.bucket-name}
+  kafka:
+    bootstrap-servers: ${knowledge-compilation-user.kafka.bootstrap-servers}
+    producer:
+      key-serializer: ${knowledge-compilation-user.kafka.producer.key-serializer}
+      value-serializer: ${knowledge-compilation-user.kafka.producer.value-serializer}
+      acks: ${knowledge-compilation-user.kafka.producer.acks}
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml

@@ -1,6 +1,8 @@
 package com.wjh.knowledge.compilation.user.service.impl;
 
+import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
 import com.wjh.knowledge.compilation.user.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.user.dto.RegisterRequestDTO;
 import com.wjh.knowledge.compilation.user.entity.UserAccount;
@@ -9,10 +11,12 @@ import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
 import com.wjh.knowledge.compilation.user.service.RegisterService;
 import com.wjh.knowledge.compilation.user.utils.PhoneUtil;
+import com.wjh.knowledge.compilation.user.vo.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,12 +32,16 @@ import java.util.UUID;
 @Slf4j
 public class RegisterServiceImpl implements RegisterService {
 
+    private static final String USER_DEFAULT_AVATAR_URL = "https://i1.hdslb.com/bfs/face/341180376c44380a6cafe89bb15de387d5945505.jpg";
+
     @Autowired
     private UserAccountMapper userAccountMapper;
     @Autowired
     private UserStatsMapper userStatsMapper;
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+    @Autowired
+    private KafkaTemplate<String, String> kafkaTemplate;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -68,6 +76,7 @@ public class RegisterServiceImpl implements RegisterService {
         BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
         userAccount.setPasswordHash(passwordEncoder.encode(registerRequestDTO.getPassword()));
         userAccount.setNickname(UUID.randomUUID().toString().substring(0, 8));
+        userAccount.setAvatarUrl(USER_DEFAULT_AVATAR_URL);
         userAccountMapper.insert(userAccount);
         // 添加用户额外信息
         UserStats userStats = new UserStats();
@@ -75,5 +84,22 @@ public class RegisterServiceImpl implements RegisterService {
         userStatsMapper.insert(userStats);
         log.info("用户注册: 用户已添加, userId: {}", userAccount.getId());
         log.info("用户注册: 用户额外信息已添加, userId: {}", userAccount.getId());
+        // 发送注册成功消息
+        log.info("用户注册: 发送注册成功消息, userId: {}", userAccount.getId());
+        UserToElasticsearchVO userToElasticsearchVO = getUserToElasticsearchVO(userAccount);
+        kafkaTemplate.send(KafkaConstant.USER_REGISTER_TOPIC_NAME, JSON.toJSONString(userToElasticsearchVO));
+    }
+
+    private static UserToElasticsearchVO getUserToElasticsearchVO(UserAccount userAccount) {
+        UserToElasticsearchVO userToElasticsearchVO = new UserToElasticsearchVO();
+        userToElasticsearchVO.setId(String.valueOf(userAccount.getId()));
+        userToElasticsearchVO.setPhone(userAccount.getPhone());
+        userToElasticsearchVO.setNickname(userAccount.getNickname());
+        userToElasticsearchVO.setIsVerified("0");
+        userToElasticsearchVO.setAvatarUrl(userAccount.getAvatarUrl());
+        userToElasticsearchVO.setFollowerCount("0");
+        userToElasticsearchVO.setAccountStatus("1");
+        userToElasticsearchVO.setArticleCount("0");
+        return userToElasticsearchVO;
     }
 }
