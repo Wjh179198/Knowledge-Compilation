@@ -7,6 +7,9 @@ spring:
     nacos:
       discovery:
         server-addr: ${knowledge-compilation-search.cloud.nacos.discovery.server-addr}
+  redis:
+    host: ${knowledge-compilation-search.redis.host}
+    port: ${knowledge-compilation-search.redis.port}
   kafka:
     bootstrap-servers: ${knowledge-compilation-search.kafka.bootstrap-servers}
     consumer:
@@ -14,6 +17,12 @@ spring:
       value-deserializer: ${knowledge-compilation-search.kafka.consumer.value-deserializer}
       auto-offset-reset: ${knowledge-compilation-search.kafka.consumer.auto-offset-reset}
       enable-auto-commit: ${knowledge-compilation-search.kafka.consumer.enable-auto-commit}
+    listener:
+      ack-mode: ${knowledge-compilation-search.kafka.listener.ack-mode}
+  elasticsearch:
+    host: ${knowledge-compilation-search.elasticsearch.host}
+    port: ${knowledge-compilation-search.elasticsearch.port}
+    scheme: ${knowledge-compilation-search.elasticsearch.scheme}
 
 server:
   port: 8082
