@@ -40,6 +40,7 @@ public class TokenValidateGatewayFilterFactory
     public static final String USER_CONTEXT_HEADER = "X-User-Context";
 
     private static final String TOKEN_KEY_PREFIX = "user:login:token:";
+    private static final String USER_SEARCH_PATH = "/knowledge/compilation/search/users";
 
     private static final Pattern BEARER = Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)",
             Pattern.CASE_INSENSITIVE);
@@ -72,8 +73,7 @@ public class TokenValidateGatewayFilterFactory
             ServerHttpRequest request = exchange.getRequest().mutate()
                     .headers(headers -> headers.remove(USER_CONTEXT_HEADER))
                     .build();
-            if (HttpMethod.POST.equals(request.getMethod())
-                    && whitelist.contains(request.getURI().getRawPath())) {
+            if (allowsAnonymous(request)) {
                 return chain.filter(exchange.mutate().request(request).build());
             }
 
@@ -97,6 +97,17 @@ public class TokenValidateGatewayFilterFactory
                         return chain.filter(exchange.mutate().request(authenticated).build());
                     });
         };
+    }
+
+    private boolean allowsAnonymous(ServerHttpRequest request) {
+        if (!HttpMethod.POST.equals(request.getMethod())) {
+            return false;
+        }
+        String path = request.getURI().getRawPath();
+        if (USER_SEARCH_PATH.equals(path)) {
+            return !request.getHeaders().containsKey(HttpHeaders.AUTHORIZATION);
+        }
+        return whitelist.contains(path);
     }
 
     private String readToken(ServerHttpRequest request) {

@@ -13,10 +13,14 @@ spring:
   kafka:
     bootstrap-servers: ${knowledge-compilation-search.kafka.bootstrap-servers}
     consumer:
-      key-deserializer: ${knowledge-compilation-search.kafka.consumer.key-deserializer}
-      value-deserializer: ${knowledge-compilation-search.kafka.consumer.value-deserializer}
-      auto-offset-reset: ${knowledge-compilation-search.kafka.consumer.auto-offset-reset}
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: ${knowledge-compilation-search.kafka.consumer.auto-offset-reset:earliest}
       enable-auto-commit: ${knowledge-compilation-search.kafka.consumer.enable-auto-commit}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
     listener:
       ack-mode: ${knowledge-compilation-search.kafka.listener.ack-mode}
   elasticsearch:

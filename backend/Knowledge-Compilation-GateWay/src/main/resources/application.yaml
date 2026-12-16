@@ -29,3 +29,8 @@ spring:
           predicates:
             - Path=${knowledge-compilation-gateway.cloud.gateway.upload-path}
             - Method=POST
+        - id: knowledge-compilation-search
+          uri: ${knowledge-compilation-gateway.cloud.gateway.search-uri:lb://Knowledge-Compilation-Search}
+          predicates:
+            - Path=/knowledge/compilation/search/users
+            - Method=POST
