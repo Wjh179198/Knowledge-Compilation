@@ -2,6 +2,13 @@ import { validAvatarUrl } from './validation.js';
 
 const BASE = '/knowledge/compilation/user';
 const COMMON_BASE = '/knowledge/compilation/common';
+const SEARCH_BASE = '/knowledge/compilation/search';
+
+export const FollowRelationship = Object.freeze({
+  NOT_FOLLOWING: 'NOT_FOLLOWING',
+  FOLLOWING: 'FOLLOWING',
+  MUTUAL: 'MUTUAL',
+});
 
 function readUser(result) {
   const user = result.data?.user;
@@ -51,6 +58,28 @@ export function createApi(fetcher = globalThis.fetch) {
     } finally { clearTimeout(timeout); }
   }
   return {
+    async searchUsers(keyword, page, size, token) {
+      const query = new URLSearchParams({ keyword, page, size });
+      const { data } = await request(`/users?${query}`, { base: SEARCH_BASE, token });
+      if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean') {
+        throw new ApiError('服务未返回有效的搜索结果。');
+      }
+      return data;
+    },
+    async setUserFollow(token, userId, following) {
+      const { data } = await request(`/${encodeURIComponent(userId)}/follow`, {
+        method: following ? 'PUT' : 'DELETE',
+        token,
+      });
+      const expectedRelationships = following
+        ? [FollowRelationship.FOLLOWING, FollowRelationship.MUTUAL]
+        : [FollowRelationship.NOT_FOLLOWING];
+      if (!expectedRelationships.includes(data?.relationship) ||
+          !Number.isInteger(data.followerCount) || data.followerCount < 0) {
+        throw new ApiError('服务未返回有效的关注状态，请重试。');
+      }
+      return data;
+    },
     sendCode: phone => request('/sendCode', { method: 'POST', body: { phone }, form: true }),
     async login(body) {
       const result = await request('/login', { method: 'POST', body });

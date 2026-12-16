@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import AccountSettings from './AccountSettings.vue';
+import SiteSearch from './SiteSearch.vue';
 import { api } from './api.js';
 import { validate, validPhone } from './validation.js';
 
@@ -187,11 +188,20 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
     </header>
 
     <main class="home-content">
-      <div class="page-heading"><div><p class="eyebrow">THE KNOWLEDGE FEED</p><h1>每一次分享，都让知识更近一步。</h1></div><span class="public-tag"><i></i>自由浏览 · 无需登录</span></div>
-      <section class="article-section" aria-labelledby="articles-title">
-        <div class="section-heading"><h2 id="articles-title">最新文章</h2><span>按发布时间排序</span></div>
-        <div class="empty-state"><div class="empty-icon" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 48 48" fill="none"><path d="M10 9h19l9 9v21H10V9Z" stroke="currentColor" stroke-width="1.5"/><path d="M29 9v10h9M17 26h14M17 32h9" stroke="currentColor" stroke-width="1.5"/></svg></div><h3>这里，留给下一篇好文章。</h3><p>文章列表即将上线，先随意逛逛吧。</p></div>
-      </section>
+      <SiteSearch
+        :token="token"
+        :current-user-id="user?.id"
+        @request-login="openAuth"
+        @unauthorized="clearSession"
+      >
+        <template #intro>
+          <div class="page-heading"><div><p class="eyebrow">THE KNOWLEDGE FEED</p><h1>每一次分享，都让知识更近一步。</h1></div><span class="public-tag"><i></i>自由浏览 · 无需登录</span></div>
+        </template>
+        <section class="article-section" aria-labelledby="articles-title">
+          <div class="section-heading"><h2 id="articles-title">最新文章</h2><span>按发布时间排序</span></div>
+          <div class="empty-state"><div class="empty-icon" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 48 48" fill="none"><path d="M10 9h19l9 9v21H10V9Z" stroke="currentColor" stroke-width="1.5"/><path d="M29 9v10h9M17 26h14M17 32h9" stroke="currentColor" stroke-width="1.5"/></svg></div><h3>这里，留给下一篇好文章。</h3><p>文章列表即将上线，先随意逛逛吧。</p></div>
+        </section>
+      </SiteSearch>
       <p v-if="accountNotice" class="page-notice" role="status">{{ accountNotice }}</p>
     </main>
     <footer><span>知集 · 记录所知，分享所得。</span><span>一个属于好奇心的地方</span></footer>
