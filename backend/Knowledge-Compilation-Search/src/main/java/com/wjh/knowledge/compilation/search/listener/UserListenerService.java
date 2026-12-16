@@ -6,7 +6,6 @@ import com.alibaba.fastjson.serializer.SerializeConfig;
 import com.wjh.knowledge.compilation.search.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.search.constant.KafkaConstant;
 import com.wjh.knowledge.compilation.search.vo.UserToElasticsearchVO;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.update.UpdateRequest;
@@ -18,8 +17,9 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+
 @Component
-@Slf4j
 public class UserListenerService {
 
     private static final SerializeConfig INDEX_JSON_CONFIG = new SerializeConfig();
@@ -32,40 +32,28 @@ public class UserListenerService {
     private RestHighLevelClient restHighLevelClient;
 
     @KafkaListener(topics = KafkaConstant.USER_REGISTER_TOPIC_NAME, groupId = KafkaConstant.USER_REGISTER_TOPIC_GROUP_NAME)
-    public void listenUserRegister (ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
-        UserToElasticsearchVO userAccount;
-        try {
-            userAccount = JSON.parseObject(record.value(), UserToElasticsearchVO.class);
-        } catch (Exception e) {
-            log.error("用户信息反序列化失败, 消息: {}", record.value());
-            throw new RuntimeException(e);
-        }
+    public void listenUserRegister(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
+        UserToElasticsearchVO userAccount = readUser(record);
         IndexRequest indexRequest = new IndexRequest(ElasticsearchConstant.USER_INDEX_NAME).id(userAccount.getId());
         indexRequest.source(JSON.toJSONString(userAccount, INDEX_JSON_CONFIG), XContentType.JSON);
-        try {
-            restHighLevelClient.index(indexRequest, RequestOptions.DEFAULT);
-        } catch (Exception e) {
-            log.error("用户信息同步至Elasticsearch失败, 用户id: {}", userAccount.getId());
-        }
-        acknowledgment.acknowledge(); // 手动确认 提交offset
+        restHighLevelClient.index(indexRequest, RequestOptions.DEFAULT);
+        acknowledgment.acknowledge();
     }
 
     @KafkaListener(topics = KafkaConstant.USER_UPDATE_TOPIC_NAME, groupId = KafkaConstant.USER_UPDATE_TOPIC_GROUP_NAME)
-    public void listenUserUpdate (ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
-        UserToElasticsearchVO userAccount;
-        try {
-            userAccount = JSON.parseObject(record.value(), UserToElasticsearchVO.class);
-        } catch (Exception e) {
-            log.error("用户信息反序列化失败, 用户信息: {}", record.value());
-            throw new RuntimeException(e);
-        }
+    public void listenUserUpdate(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
+        UserToElasticsearchVO userAccount = readUser(record);
         UpdateRequest updateRequest = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, userAccount.getId());
         updateRequest.doc(JSON.toJSONString(userAccount, INDEX_JSON_CONFIG), XContentType.JSON);
-        try {
-            restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);
-        } catch (Exception e) {
-            log.error("用户信息更新至Elasticsearch失败, 用户id: {}", userAccount.getId());
-        }
+        restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);
         acknowledgment.acknowledge();
+    }
+
+    private UserToElasticsearchVO readUser(ConsumerRecord<String, String> record) {
+        UserToElasticsearchVO user = JSON.parseObject(record.value(), UserToElasticsearchVO.class);
+        if (user == null || user.getId() == null || user.getId().trim().isEmpty()) {
+            throw new IllegalArgumentException("用户同步消息缺少用户 ID");
+        }
+        return user;
     }
 }

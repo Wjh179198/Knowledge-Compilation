@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.wjh.knowledge.compilation.search.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.search.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.search.context.UserContext;
+import com.wjh.knowledge.compilation.search.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.search.exception.SearchException;
 import com.wjh.knowledge.compilation.search.service.SearchService;
 import com.wjh.knowledge.compilation.search.vo.UserSearchVO;
@@ -54,7 +55,7 @@ public class SearchServiceImpl implements SearchService {
         keyword = trim(keyword);
         if (keyword.isEmpty() || keyword.length() > 64) {
             log.warn("用户搜索关键字为空或长度超过64");
-            throw new RuntimeException("用户搜索关键字为空或长度超过64");
+            throw new IllegalArgumentException("用户搜索关键字为空或长度超过64");
         }
         boolQuery.must(QueryBuilders.matchQuery("nickname", keyword.trim()));
         boolQuery.filter(QueryBuilders.termQuery("account_status", "1"));
@@ -73,10 +74,14 @@ public class SearchServiceImpl implements SearchService {
             if (hasMore) {
                 userAccountList = userAccountList.subList(0, size);
             }
-            Set<String> followUserIdSet = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_KEY + UserContext.getUserContext().getId().toString());
-            Set<String> followerUserIdSet = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOWER_KEY + UserContext.getUserContext().getId().toString());
-            for (UserSearchVO.UserAccount userAccount : userAccountList) {
-                userAccount.setRelationship(getUserRelationShip(userAccount.getId(), followUserIdSet, followerUserIdSet));
+            UserContextDTO viewer = UserContext.getUserContext();
+            if (viewer != null && !userAccountList.isEmpty()) {
+                String viewerId = viewer.getId().toString();
+                Set<String> followUserIds = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_KEY + viewerId);
+                Set<String> followerUserIds = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOWER_KEY + viewerId);
+                for (UserSearchVO.UserAccount userAccount : userAccountList) {
+                    userAccount.setRelationship(getUserRelationship(userAccount.getId(), viewerId, followUserIds, followerUserIds));
+                }
             }
         } catch (IOException e) {
             log.error("用户搜索失败, keyword: {}, page: {}, size: {}, error: {}", keyword, page, size, e.getMessage());
@@ -129,7 +134,7 @@ public class SearchServiceImpl implements SearchService {
         return userAccountList;
     }
 
-    private String getUserRelationShip (String userId, Set<String> followUserIdSet, Set<String> followerUserIdSet) {
+    private String getUserRelationship(String userId, String viewerId, Set<String> followUserIdSet, Set<String> followerUserIdSet) {
         boolean isFollow = false;
         boolean isFollower = false;
         if (followUserIdSet != null) {
@@ -141,7 +146,7 @@ public class SearchServiceImpl implements SearchService {
         if (isFollow && isFollower) return "MUTUAL";
         if (isFollow) return "FOLLOWING";
         if (isFollower) return "FOLLOWER";
-        if (userId.equals(UserContext.getUserContext().getId().toString())) return "SELF";
+        if (viewerId.equals(userId)) return "SELF";
         return "NOT_FOLLOWING";
     }
 
