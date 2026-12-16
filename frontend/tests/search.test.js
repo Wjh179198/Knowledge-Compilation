@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../src/api.js';
+import { highlightNickname } from '../src/searchHighlight.js';
 
 test('用户搜索通过网关发送编码后的昵称和页码，保留字符串 ID', async () => {
   const data = {
@@ -15,11 +16,32 @@ test('用户搜索通过网关发送编码后的昵称和页码，保留字符�
       page: '2',
       size: '20',
     });
-    assert.equal(options.method, 'GET');
+    assert.equal(options.method, 'POST');
     assert.equal(options.headers.Authorization, undefined);
     return new Response(JSON.stringify({ code: 200, data }));
   });
   assert.deepEqual(await api.searchUsers('知集 & Vue', 2, 20), data);
+});
+
+test('昵称高亮匹配多个词，保留原来的大小写和文本', () => {
+  assert.deepEqual(highlightNickname('知集 Vue vUE', ' vue  知集 '), [
+    { text: '知集', highlighted: true },
+    { text: ' ', highlighted: false },
+    { text: 'Vue', highlighted: true },
+    { text: ' ', highlighted: false },
+    { text: 'vUE', highlighted: true },
+  ]);
+});
+
+test('昵称高亮按原样匹配标点并保留完整昵称', () => {
+  assert.deepEqual(highlightNickname('<b>C++</b>', 'C++'), [
+    { text: '<b>', highlighted: false },
+    { text: 'C++', highlighted: true },
+    { text: '</b>', highlighted: false },
+  ]);
+  assert.deepEqual(highlightNickname('知集用户', '未命中'), [
+    { text: '知集用户', highlighted: false },
+  ]);
 });
 
 test('缺少分页数据的响应作为接口错误处理', async () => {
@@ -63,4 +85,13 @@ test('关注与取关使用目标用户 ID 并读取服务端确认的关系和�
 test('关注接口缺少确认状态时拒绝更新结果', async () => {
   const api = createApi(async () => Response.json({ code: 200, data: null }));
   await assert.rejects(api.setUserFollow('session-token', '2', true), /未返回有效的关注状态/);
+});
+
+test('从互关状态取关后保留对方单向关注的关系', async () => {
+  const data = { relationship: 'FOLLOWER', followerCount: 10 };
+  const api = createApi(async (_, options) => {
+    assert.equal(options.method, 'DELETE');
+    return Response.json({ code: 200, data });
+  });
+  assert.deepEqual(await api.setUserFollow('session-token', '2', false), data);
 });

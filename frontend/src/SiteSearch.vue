@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { api, FollowRelationship } from './api.js';
+import { highlightNickname } from './searchHighlight.js';
 import { validAvatarUrl } from './validation.js';
 
 const props = defineProps({
@@ -18,7 +19,9 @@ const tabs = [
 const relationshipLabels = {
   [FollowRelationship.NOT_FOLLOWING]: '未关注',
   [FollowRelationship.FOLLOWING]: '已关注',
+  [FollowRelationship.FOLLOWER]: '对方已关注你',
   [FollowRelationship.MUTUAL]: '互关',
+  [FollowRelationship.SELF]: '本人',
 };
 
 function readLocation() {
@@ -94,7 +97,8 @@ function showSearch(nextKeyword, nextType) {
 }
 
 function canFollow(user) {
-  return String(props.currentUserId) !== user.id &&
+  return user.relationship !== FollowRelationship.SELF &&
+    String(props.currentUserId) !== user.id &&
     (!props.token || Object.hasOwn(relationshipLabels, user.relationship));
 }
 
@@ -105,6 +109,12 @@ function isFollowing(user) {
 
 function isChangingFollow(userId) {
   return pendingFollows.get(userId)?.token === props.token;
+}
+
+function followButtonLabel(user) {
+  if (isChangingFollow(user.id)) return '处理中…';
+  if (isFollowing(user)) return '取关';
+  return user.relationship === FollowRelationship.FOLLOWER ? '回关' : '关注';
 }
 
 async function toggleFollow(user) {
@@ -231,13 +241,21 @@ onUnmounted(() => {
           </span>
           <div class="search-user-details">
             <div class="search-user-name">
-              <strong>{{ user.nickname || '知集用户' }}</strong>
+              <strong>
+                <component
+                  :is="part.highlighted ? 'mark' : 'span'"
+                  v-for="(part, index) in highlightNickname(user.nickname || '知集用户', keyword)"
+                  :key="index"
+                >{{ part.text }}</component>
+              </strong>
               <span v-if="user.isVerified" class="search-verified">大V</span>
             </div>
             <div class="search-user-counts">
               <span>{{ user.followerCount }} 粉丝</span>
               <span>{{ user.articleCount }} 文章</span>
-              <span v-if="token && canFollow(user)" role="status">{{ relationshipLabels[user.relationship] }}</span>
+              <span v-if="token && Object.hasOwn(relationshipLabels, user.relationship)" role="status">
+                {{ relationshipLabels[user.relationship] }}
+              </span>
             </div>
           </div>
           <button
@@ -247,7 +265,7 @@ onUnmounted(() => {
             :disabled="isChangingFollow(user.id)"
             type="button"
             @click="toggleFollow(user)"
-          >{{ isChangingFollow(user.id) ? '处理中…' : isFollowing(user) ? '取关' : '关注' }}</button>
+          >{{ followButtonLabel(user) }}</button>
         </li>
       </ul>
       <p v-if="followError" class="form-message error" role="alert">{{ followError }}</p>
@@ -367,6 +385,12 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px 12px;
   overflow-wrap: anywhere;
+}
+
+.search-user-name mark {
+  color: #8d321f;
+  background: #f8e4d6;
+  border-radius: 3px;
 }
 
 .search-user-counts {

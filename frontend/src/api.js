@@ -7,7 +7,9 @@ const SEARCH_BASE = '/knowledge/compilation/search';
 export const FollowRelationship = Object.freeze({
   NOT_FOLLOWING: 'NOT_FOLLOWING',
   FOLLOWING: 'FOLLOWING',
+  FOLLOWER: 'FOLLOWER',
   MUTUAL: 'MUTUAL',
+  SELF: 'SELF',
 });
 
 function readUser(result) {
@@ -60,7 +62,7 @@ export function createApi(fetcher = globalThis.fetch) {
   return {
     async searchUsers(keyword, page, size, token) {
       const query = new URLSearchParams({ keyword, page, size });
-      const { data } = await request(`/users?${query}`, { base: SEARCH_BASE, token });
+      const { data } = await request(`/users?${query}`, { base: SEARCH_BASE, method: 'POST', token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean') {
         throw new ApiError('服务未返回有效的搜索结果。');
       }
@@ -73,7 +75,7 @@ export function createApi(fetcher = globalThis.fetch) {
       });
       const expectedRelationships = following
         ? [FollowRelationship.FOLLOWING, FollowRelationship.MUTUAL]
-        : [FollowRelationship.NOT_FOLLOWING];
+        : [FollowRelationship.NOT_FOLLOWING, FollowRelationship.FOLLOWER];
       if (!expectedRelationships.includes(data?.relationship) ||
           !Number.isInteger(data.followerCount) || data.followerCount < 0) {
         throw new ApiError('服务未返回有效的关注状态，请重试。');
