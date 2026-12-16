@@ -1,13 +1,13 @@
 package com.wjh.knowledge.compilation.user;
 
-import org.junit.jupiter.api.Test;
+import org.junit.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class KnowledgeCompilationUserApplicationTests {
+public class KnowledgeCompilationUserApplicationTests {
 
     @Test
-    void contextLoads() {
+    public void contextLoads() {
     }
 
 }

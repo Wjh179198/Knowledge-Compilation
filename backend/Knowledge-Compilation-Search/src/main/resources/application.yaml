@@ -1,0 +1,19 @@
+spring:
+  profiles:
+    active: dev
+  application:
+    name: Knowledge-Compilation-Search
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${knowledge-compilation-search.cloud.nacos.discovery.server-addr}
+  kafka:
+    bootstrap-servers: ${knowledge-compilation-search.kafka.bootstrap-servers}
+    consumer:
+      key-deserializer: ${knowledge-compilation-search.kafka.consumer.key-deserializer}
+      value-deserializer: ${knowledge-compilation-search.kafka.consumer.value-deserializer}
+      auto-offset-reset: ${knowledge-compilation-search.kafka.consumer.auto-offset-reset}
+      enable-auto-commit: ${knowledge-compilation-search.kafka.consumer.enable-auto-commit}
+
+server:
+  port: 8082
