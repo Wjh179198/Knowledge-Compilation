@@ -1,8 +1,11 @@
-package com.wjh.knowledge.compilation.user.service.impl;
+package com.wjh.knowledge.compilation.user.service;
 
 import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
+
+import java.util.List;
+import java.util.Set;
 
 public interface UserService {
 
@@ -12,4 +15,5 @@ public interface UserService {
 
     void logout(String token);
 
+    Set<String> getFollowedUser(List<String> targetUserList);
 }

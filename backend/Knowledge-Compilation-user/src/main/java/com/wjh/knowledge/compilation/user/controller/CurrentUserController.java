@@ -25,6 +25,10 @@ public class CurrentUserController {
         this.userAccountMapper = userAccountMapper;
     }
 
+    /**
+     * 获取当前用户信息
+     * @return 当前用户信息
+     */
     @GetMapping("/me")
     public ResponseEntity<Result<Map<String, CurrentUserVO>>> currentUser() {
         UserContextDTO context = UserContext.getUserContext();

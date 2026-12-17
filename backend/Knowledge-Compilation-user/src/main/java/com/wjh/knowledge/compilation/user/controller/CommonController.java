@@ -21,6 +21,11 @@ public class CommonController {
     @Autowired
     private AliOssUtil aliOssUtil;
 
+    /**
+     * 上传文件
+     * @param file 文件
+     * @return 文件上传路径
+     */
     @PostMapping("/upload")
     public Result<String> uploadFile (MultipartFile file) throws IOException {
         if (UserContext.getUserContext() == null) {

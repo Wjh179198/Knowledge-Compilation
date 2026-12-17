@@ -16,6 +16,11 @@ public class RegisterController {
     @Autowired
     private RegisterService registerService;
 
+    /**
+     * 用户注册
+     * @param registerRequestDTO 注册请求参数
+     * @return 注册结果
+     */
     @PostMapping("/register")
     public Result<String> register(@RequestBody RegisterRequestDTO registerRequestDTO) {
         try {

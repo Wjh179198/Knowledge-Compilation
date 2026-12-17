@@ -19,6 +19,11 @@ public class SendCodeController {
     @Autowired
     private SendCodeService sendCodeService;
 
+    /**
+     * 发送验证码
+     * @param phone 手机号
+     * @return 结果
+     */
     @PostMapping("sendCode")
     public Result<String> sendCode(@RequestParam String phone) {
         try {

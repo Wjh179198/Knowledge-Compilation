@@ -4,7 +4,7 @@ import com.wjh.knowledge.compilation.user.context.UserContext;
 import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.result.Result;
-import com.wjh.knowledge.compilation.user.service.impl.UserService;
+import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -14,7 +14,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -22,12 +24,16 @@ import java.util.regex.Pattern;
 @RequestMapping("knowledge/compilation/user")
 public class UserController {
 
-    private static final Pattern BEARER_TOKEN =
-            Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BEARER_TOKEN = Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)", Pattern.CASE_INSENSITIVE);
 
     @Autowired
     private UserService userService;
 
+    /**
+     * 修改个人信息
+     * @param updateProfileRequestDTO 更新个人信息请求参数
+     * @return 修改后的个人信息
+     */
     @PutMapping("/me/profile")
     public Result<Map<String, CurrentUserVO>> updateProfile (@RequestBody UpdateProfileRequestDTO updateProfileRequestDTO) {
         if (UserContext.getUserContext() == null) {
@@ -44,6 +50,12 @@ public class UserController {
         return Result.success(Collections.singletonMap("user", currentUserVO), "修改个人信息成功");
     }
 
+    /**
+     * 修改密码
+     * @param updatePasswordRequestDTO 更新密码请求参数
+     * @param authorization 登录令牌
+     * @return 修改密码结果
+     */
     @PutMapping("/me/password")
     public Result<String> updatePassword (@RequestBody UpdatePasswordRequestDTO updatePasswordRequestDTO, @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         Matcher token = BEARER_TOKEN.matcher(authorization == null ? "" : authorization);
@@ -60,6 +72,11 @@ public class UserController {
         return Result.success("修改密码成功");
     }
 
+    /**
+     * 退出登录
+     * @param authorization 登录令牌
+     * @return 退出登录结果
+     */
     @PostMapping("/logout")
     public ResponseEntity<Result<String>> logout(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         Matcher token = BEARER_TOKEN.matcher(authorization == null ? "" : authorization);
@@ -78,5 +95,14 @@ public class UserController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Result.error("服务器繁忙，请稍后重试", 500));
         }
+    }
+
+    @PostMapping("/follow/check/isFollowed")
+    public Result<Set<String>> checkIsFollowed(@RequestBody List<String> targetUserList) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        Set<String> followedUserList = userService.getFollowedUser(targetUserList);
+        return Result.success(followedUserList, "查询成功");
     }
 }

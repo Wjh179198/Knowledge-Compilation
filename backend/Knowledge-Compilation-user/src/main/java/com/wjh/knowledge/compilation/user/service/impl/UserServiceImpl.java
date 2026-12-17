@@ -9,9 +9,12 @@ import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.user.entity.UserAccount;
+import com.wjh.knowledge.compilation.user.entity.UserFollow;
 import com.wjh.knowledge.compilation.user.entity.UserStats;
 import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
+import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
+import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
 import com.wjh.knowledge.compilation.user.vo.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +25,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * @author wjh
@@ -29,7 +35,7 @@ import java.time.LocalDateTime;
  */
 @Service
 @Slf4j
-public class UserServiceImpl implements UserService{
+public class UserServiceImpl implements UserService {
 
     @Autowired
     private UserAccountMapper userAccountMapper;
@@ -39,6 +45,8 @@ public class UserServiceImpl implements UserService{
     private KafkaTemplate<String, String> kafkaTemplate;
     @Autowired
     private UserStatsMapper userStatsMapper;
+    @Autowired
+    private UserFollowMapper userFollowMapper;
 
     @Override
     public CurrentUserVO updateProfile(UpdateProfileRequestDTO updateProfileRequestDTO) {
@@ -86,6 +94,14 @@ public class UserServiceImpl implements UserService{
     public void logout(String token) {
         // 删除用户登录令牌
         stringRedisTemplate.delete(RedisKeyConstant.USER_LOGIN_TOKEN_KEY + token);
+    }
+
+    @Override
+    public Set<String> getFollowedUser(List<String> targetUserList) {
+        List<Long> userIdList = targetUserList.stream().map(Long::valueOf).collect(Collectors.toList());
+        Long currentUserId = UserContext.getUserContext().getId();
+        List<UserFollow> userFollowList = userFollowMapper.selectList(new QueryWrapper<UserFollow>().eq("followee_id", currentUserId).in("follower_id", userIdList));
+        return userFollowList.stream().map(UserFollow::getFollowerId).map(String::valueOf).collect(Collectors.toSet());
     }
 
     private static UserToElasticsearchVO getUserToElasticsearchVO(UserAccount userAccount, UserStats userStats) {

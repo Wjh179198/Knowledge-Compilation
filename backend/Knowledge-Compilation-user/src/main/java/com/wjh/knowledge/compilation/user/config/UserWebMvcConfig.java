@@ -18,6 +18,6 @@ public class UserWebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new UserLoginInterceptor(objectMapper))
-                .addPathPatterns("/knowledge/compilation/user/**");
+                .addPathPatterns("/knowledge/compilation/user/**", "/knowledge/compilation/common/upload");
     }
 }

@@ -18,6 +18,11 @@ public class LoginController {
     @Autowired
     private LoginStrategyFactory loginStrategyFactory;
 
+    /**
+     * 登录
+     * @param loginRequestDTO 登录请求参数
+     * @return 登录响应参数
+     */
     @PostMapping("/login")
     public Result<LoginResponseVO> login(@RequestBody LoginRequestDTO loginRequestDTO) {
         LoginStrategy loginStrategy = loginStrategyFactory.getLoginStrategy(loginRequestDTO.getLoginType());
