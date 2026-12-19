@@ -28,4 +28,14 @@ public class KafkaTopicConfig {
                 KafkaConstant.USER_UPDATE_TOPIC_REPLICA_NUM);
     }
 
+    /**
+     * 创建用户关注Topic
+     */
+    @Bean
+    public NewTopic userFollowTopic () {
+        return new NewTopic(KafkaConstant.USER_FOLLOW_TOPIC_NAME,
+                KafkaConstant.USER_FOLLOW_TOPIC_PARTITION_NUM,
+                KafkaConstant.USER_FOLLOW_TOPIC_REPLICA_NUM);
+    }
+
 }

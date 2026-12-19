@@ -3,9 +3,13 @@ package com.wjh.knowledge.compilation.user.controller;
 import com.wjh.knowledge.compilation.user.context.UserContext;
 import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
+import com.wjh.knowledge.compilation.user.exception.SearchException;
 import com.wjh.knowledge.compilation.user.result.Result;
 import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
+import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
+import com.wjh.knowledge.compilation.user.vo.UserSearchVO;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -22,6 +26,7 @@ import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("knowledge/compilation/user")
+@Slf4j
 public class UserController {
 
     private static final Pattern BEARER_TOKEN = Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)", Pattern.CASE_INSENSITIVE);
@@ -97,6 +102,31 @@ public class UserController {
         }
     }
 
+    /**
+     * 根据关键字搜索用户
+     * @param keyword 关键字
+     * @param page 页码
+     * @param size 每页大小
+     * @param authorization 登录凭证
+     * @return 搜索结果
+     */
+    @PostMapping("/users")
+    public Result<UserSearchVO> searchUsers(@RequestParam String keyword, @RequestParam Integer page,
+                                            @RequestParam Integer size,
+                                            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        if (authorization != null && UserContext.getUserContext() == null) {
+            return Result.error("搜索请求缺少登录上下文，请通过网关访问", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            return Result.success(userService.searchUser(keyword, page, size), "搜索成功");
+        } catch (SearchException | IllegalArgumentException e) {
+            return Result.error(e.getMessage());
+        } catch (RuntimeException e) {
+            log.error("用户搜索处理失败, page: {}, size: {}", page, size, e);
+            return Result.error("服务器繁忙，请稍后重试");
+        }
+    }
+
     @PostMapping("/follow/check/isFollowed")
     public Result<Set<String>> checkIsFollowed(@RequestBody List<String> targetUserList) {
         if (UserContext.getUserContext() == null) {
@@ -104,5 +134,38 @@ public class UserController {
         }
         Set<String> followedUserList = userService.getFollowedUser(targetUserList);
         return Result.success(followedUserList, "查询成功");
+    }
+
+    @PutMapping("/{userId}/follow")
+    public Result<FollowResponseVO> follow(@PathVariable Long userId) {
+        return changeFollow(userId, true);
+    }
+
+    @DeleteMapping("/{userId}/follow")
+    public Result<FollowResponseVO> unfollow(@PathVariable Long userId) {
+        return changeFollow(userId, false);
+    }
+
+    private Result<FollowResponseVO> changeFollow(Long userId, boolean following) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            return following ? Result.success(userService.follow(userId), "关注成功")
+                    : Result.success(userService.unfollow(userId), "取关成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        }
+    }
+
+    @PostMapping("/follow/check/relationships")
+    public Result<Map<String, String>> followRelationships(@RequestBody List<String> targetUserList) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        if (targetUserList.size() > 50) {
+            return Result.error("一次最多查询 50 个用户", HttpStatus.BAD_REQUEST.value());
+        }
+        return Result.success(userService.getFollowRelationships(targetUserList), "查询成功");
     }
 }

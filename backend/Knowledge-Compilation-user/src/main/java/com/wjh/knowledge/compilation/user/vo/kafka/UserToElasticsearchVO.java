@@ -1,4 +1,4 @@
-package com.wjh.knowledge.compilation.search.vo;
+package com.wjh.knowledge.compilation.user.vo.kafka;
 
 import lombok.Data;
 
@@ -18,11 +18,11 @@ public class UserToElasticsearchVO implements Serializable {
     /** 手机号 */
     private String phone;
     /** 是否大V */
-    private Boolean isVerified;
+    private String isVerified;
     /** 粉丝数 */
-    private Long followerCount;
+    private String followerCount;
     /** 文章数 */
-    private Long articleCount;
+    private String articleCount;
     /** 账号状态 */
-    private Integer accountStatus;
+    private String accountStatus;
 }

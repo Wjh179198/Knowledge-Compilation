@@ -11,7 +11,7 @@ import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
 import com.wjh.knowledge.compilation.user.service.RegisterService;
 import com.wjh.knowledge.compilation.user.utils.PhoneUtil;
-import com.wjh.knowledge.compilation.user.vo.UserToElasticsearchVO;
+import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;

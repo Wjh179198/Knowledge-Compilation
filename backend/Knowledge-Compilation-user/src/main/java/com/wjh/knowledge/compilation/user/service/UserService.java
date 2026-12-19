@@ -3,8 +3,11 @@ package com.wjh.knowledge.compilation.user.service;
 import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
+import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
+import com.wjh.knowledge.compilation.user.vo.UserSearchVO;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public interface UserService {
@@ -16,4 +19,12 @@ public interface UserService {
     void logout(String token);
 
     Set<String> getFollowedUser(List<String> targetUserList);
+
+    FollowResponseVO follow(Long userId);
+
+    FollowResponseVO unfollow(Long userId);
+
+    Map<String, String> getFollowRelationships(List<String> targetUserList);
+
+    UserSearchVO searchUser(String keyword, Integer page, Integer size);
 }

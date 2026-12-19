@@ -1,4 +1,4 @@
-package com.wjh.knowledge.compilation.search.exception;
+package com.wjh.knowledge.compilation.user.exception;
 
 public class SearchException extends RuntimeException{
 

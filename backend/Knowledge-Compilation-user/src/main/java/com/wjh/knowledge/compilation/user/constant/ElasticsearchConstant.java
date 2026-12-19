@@ -1,4 +1,4 @@
-package com.wjh.knowledge.compilation.search.constant;
+package com.wjh.knowledge.compilation.user.constant;
 
 public class ElasticsearchConstant {
 

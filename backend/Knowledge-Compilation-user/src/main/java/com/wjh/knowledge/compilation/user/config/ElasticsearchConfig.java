@@ -1,4 +1,4 @@
-package com.wjh.knowledge.compilation.search.config;
+package com.wjh.knowledge.compilation.user.config;
 
 import org.apache.http.HttpHost;
 import org.elasticsearch.client.RestClient;

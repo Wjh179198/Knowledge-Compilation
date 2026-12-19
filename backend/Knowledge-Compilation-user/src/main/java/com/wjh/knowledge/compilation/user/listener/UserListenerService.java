@@ -1,11 +1,12 @@
-package com.wjh.knowledge.compilation.search.listener;
+package com.wjh.knowledge.compilation.user.listener;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.PropertyNamingStrategy;
 import com.alibaba.fastjson.serializer.SerializeConfig;
-import com.wjh.knowledge.compilation.search.constant.ElasticsearchConstant;
-import com.wjh.knowledge.compilation.search.constant.KafkaConstant;
-import com.wjh.knowledge.compilation.search.vo.UserToElasticsearchVO;
+import com.wjh.knowledge.compilation.user.constant.ElasticsearchConstant;
+import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
+import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
+import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.update.UpdateRequest;
@@ -43,10 +44,16 @@ public class UserListenerService {
     @KafkaListener(topics = KafkaConstant.USER_UPDATE_TOPIC_NAME, groupId = KafkaConstant.USER_UPDATE_TOPIC_GROUP_NAME)
     public void listenUserUpdate(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
         UserToElasticsearchVO userAccount = readUser(record);
-        UpdateRequest updateRequest = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, userAccount.getId());
+        UpdateRequest updateRequest = new UpdateRequest().doc(new IndexRequest(ElasticsearchConstant.USER_INDEX_NAME).id(userAccount.getId()));
         updateRequest.doc(JSON.toJSONString(userAccount, INDEX_JSON_CONFIG), XContentType.JSON);
         restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);
         acknowledgment.acknowledge();
+    }
+
+    @KafkaListener(topics = KafkaConstant.USER_FOLLOW_TOPIC_NAME, groupId = KafkaConstant.USER_FOLLOW_TOPIC_GROUP_NAME)
+    public void listenUserFollow(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
+        UserFollowVO userFollowVO = readUserFollow(record);
+        // TODO 同步ES
     }
 
     private UserToElasticsearchVO readUser(ConsumerRecord<String, String> record) {
@@ -55,5 +62,9 @@ public class UserListenerService {
             throw new IllegalArgumentException("用户同步消息缺少用户 ID");
         }
         return user;
+    }
+
+    private UserFollowVO readUserFollow(ConsumerRecord<String, String> record) {
+        return JSON.parseObject(record.value(), UserFollowVO.class);
     }
 }

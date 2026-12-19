@@ -1,6 +1,6 @@
-package com.wjh.knowledge.compilation.search.config;
+package com.wjh.knowledge.compilation.user.config;
 
-import com.wjh.knowledge.compilation.search.constant.KafkaConstant;
+import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -39,6 +39,11 @@ public class UserSyncKafkaConfig {
     @Bean
     public NewTopic userUpdateDeadLetterTopic() {
         return new NewTopic(KafkaConstant.USER_UPDATE_TOPIC_NAME + DLT_SUFFIX, 1, (short) 1);
+    }
+
+    @Bean
+    public NewTopic userFollowDeadLetterTopic() {
+        return new NewTopic(KafkaConstant.USER_FOLLOW_TOPIC_NAME + DLT_SUFFIX, 1, (short) 1);
     }
 
     @Bean
