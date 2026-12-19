@@ -26,9 +26,6 @@ public class UserStats implements Serializable {
     @TableField("follower_count")
     private Long followerCount;
 
-    @TableField("follower_count_version")
-    private Long followerCountVersion;
-
     @TableField("article_likes_received_count")
     private Long articleLikesReceivedCount;
 

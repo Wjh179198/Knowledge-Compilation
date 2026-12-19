@@ -5,6 +5,7 @@ import com.alibaba.fastjson.PropertyNamingStrategy;
 import com.alibaba.fastjson.serializer.SerializeConfig;
 import com.wjh.knowledge.compilation.user.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
+import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -32,6 +33,9 @@ public class UserListenerService {
     @Autowired
     private RestHighLevelClient restHighLevelClient;
 
+    @Autowired
+    private UserService userService;
+
     @KafkaListener(topics = KafkaConstant.USER_REGISTER_TOPIC_NAME, groupId = KafkaConstant.USER_REGISTER_TOPIC_GROUP_NAME)
     public void listenUserRegister(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
         UserToElasticsearchVO userAccount = readUser(record);
@@ -51,9 +55,10 @@ public class UserListenerService {
     }
 
     @KafkaListener(topics = KafkaConstant.USER_FOLLOW_TOPIC_NAME, groupId = KafkaConstant.USER_FOLLOW_TOPIC_GROUP_NAME)
-    public void listenUserFollow(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
-        UserFollowVO userFollowVO = readUserFollow(record);
-        // TODO 同步ES
+    public void listenUserFollow(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
+        UserFollowVO event = readUserFollow(record);
+        userService.sync(event);
+        acknowledgment.acknowledge();
     }
 
     private UserToElasticsearchVO readUser(ConsumerRecord<String, String> record) {
@@ -65,6 +70,12 @@ public class UserListenerService {
     }
 
     private UserFollowVO readUserFollow(ConsumerRecord<String, String> record) {
-        return JSON.parseObject(record.value(), UserFollowVO.class);
+        UserFollowVO event = JSON.parseObject(record.value(), UserFollowVO.class);
+        if (event == null || event.getEventId() == null || event.getEventId() <= 0
+                || (!"1".equals(event.getType()) && !"0".equals(event.getType()))
+                || event.getFollowerId() == null || event.getFolloweeId() == null) {
+            throw new IllegalArgumentException("无效的关注同步消息");
+        }
+        return event;
     }
 }

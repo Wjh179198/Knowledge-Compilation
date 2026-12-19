@@ -2,6 +2,7 @@ package com.wjh.knowledge.compilation.user.service.impl;
 
 import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.wjh.knowledge.compilation.user.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
 import com.wjh.knowledge.compilation.user.constant.RedisKeyConstant;
@@ -11,12 +12,13 @@ import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.user.entity.UserAccount;
 import com.wjh.knowledge.compilation.user.entity.UserFollow;
+import com.wjh.knowledge.compilation.user.entity.UserFollowEvent;
 import com.wjh.knowledge.compilation.user.entity.UserStats;
 import com.wjh.knowledge.compilation.user.exception.SearchException;
 import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
+import com.wjh.knowledge.compilation.user.mapper.UserFollowEventMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
-import com.wjh.knowledge.compilation.user.result.Result;
 import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
 import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
@@ -26,6 +28,7 @@ import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
+import org.elasticsearch.action.update.UpdateRequest;
 import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
 import org.elasticsearch.common.lucene.search.function.CombineFunction;
@@ -35,19 +38,25 @@ import org.elasticsearch.index.query.BoolQueryBuilder;
 import org.elasticsearch.index.query.QueryBuilders;
 import org.elasticsearch.index.query.functionscore.FunctionScoreQueryBuilder;
 import org.elasticsearch.index.query.functionscore.ScoreFunctionBuilders;
+import org.elasticsearch.script.Script;
+import org.elasticsearch.script.ScriptType;
 import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.fetch.subphase.highlight.HighlightBuilder;
 import org.elasticsearch.search.sort.SortOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.http.HttpStatus;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronizationAdapter;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -72,6 +81,20 @@ public class UserServiceImpl implements UserService {
 
     private static final float MAX_ACTIVITY_BOOST = 1.0f;
 
+    private static final DefaultRedisScript<Long> USER_FOLLOW_SCRIPT;
+
+    private static final DefaultRedisScript<Long> USER_UNFOLLOW_SCRIPT;
+
+    static {
+        USER_FOLLOW_SCRIPT = new DefaultRedisScript<>();
+        USER_FOLLOW_SCRIPT.setLocation(new ClassPathResource("user_follow.lua"));
+        USER_FOLLOW_SCRIPT.setResultType(Long.class);
+
+        USER_UNFOLLOW_SCRIPT = new DefaultRedisScript<>();
+        USER_UNFOLLOW_SCRIPT.setLocation(new ClassPathResource("user_unfollow.lua"));
+        USER_UNFOLLOW_SCRIPT.setResultType(Long.class);
+    }
+
     @Autowired
     private UserAccountMapper userAccountMapper;
     @Autowired
@@ -79,9 +102,13 @@ public class UserServiceImpl implements UserService {
     @Autowired
     private KafkaTemplate<String, String> kafkaTemplate;
     @Autowired
+    private ApplicationEventPublisher eventPublisher;
+    @Autowired
     private UserStatsMapper userStatsMapper;
     @Autowired
     private UserFollowMapper userFollowMapper;
+    @Autowired
+    private UserFollowEventMapper userFollowEventMapper;
     @Autowired
     private RestHighLevelClient restHighLevelClient;
 
@@ -147,13 +174,129 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public FollowResponseVO follow(Long userId) {
+        UserContextDTO currentUser = UserContext.getUserContext();
+        if (currentUser.getId().equals(userId)) {
+            log.warn("用户不能关注自己: {}", userId);
+            throw new RuntimeException("用户不能关注自己");
+        }
+        UserAccount userAccount = userAccountMapper.selectOne(new QueryWrapper<UserAccount>().eq("id", userId));
+        if (userAccount == null) {
+            log.warn("用户关注时, 被关注用户不存在: {}", userId);
+            throw new RuntimeException("用户不存在");
+        }
+        String key = RedisKeyConstant.USER_FOLLOW_KEY + currentUser.getId();
+        Long executeRes = stringRedisTemplate.execute(USER_FOLLOW_SCRIPT, Collections.singletonList(key), userId.toString());
+        if (executeRes == null) {
+            throw new IllegalStateException("Redis 关注脚本未返回结果");
+        }
+        if (executeRes == 0L) {
+            log.warn("用户{}关注用户{}失败, 由于重复关注", currentUser.getId(), userId);
+            throw new RuntimeException("关注失败, 不能重复关注");
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_ROLLED_BACK) {
+                    stringRedisTemplate.opsForSet().remove(key, userId.toString());
+                }
+            }
+        });
+        UserFollow follow = UserFollow.builder().followerId(currentUser.getId()).followeeId(userId)
+                .createdAt(LocalDateTime.now()).build();
+        userFollowMapper.insert(follow);
+        if (userStatsMapper.changeFollowerCount(userId, 1) != 1) {
+            throw new IllegalStateException("目标用户统计记录不存在");
+        }
+        if (userStatsMapper.changeFollowingCount(currentUser.getId(), 1) != 1) {
+            throw new IllegalStateException("当前用户统计记录不存在");
+        }
+        UserStats stats = userStatsMapper.selectById(userId);
+        recordFollowEvent(currentUser.getId(), userId, 1);
+        boolean mutual = getFollowedUser(Collections.singletonList(userId.toString())).contains(userId.toString());
+        return FollowResponseVO.builder().relationship(relationship(true, mutual))
+                .followerCount(stats.getFollowerCount()).build();
+    }
 
+    private void recordFollowEvent(Long followerId, Long followeeId, int type) {
+        UserFollowEvent event = UserFollowEvent.builder().followerId(followerId).followeeId(followeeId)
+                .type(type).status(UserFollowEvent.PENDING).createAt(LocalDateTime.now()).build();
+        if (userFollowEventMapper.insert(event) != 1 || event.getId() == null) {
+            throw new IllegalStateException("关注事件写入失败");
+        }
+        eventPublisher.publishEvent(UserFollowVO.builder().eventId(event.getId())
+                .followerId(followerId.toString()).followeeId(followeeId.toString())
+                .type(String.valueOf(type)).followTime(event.getCreateAt()).build());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void sync(UserFollowVO event) throws IOException {
+        long followeeId = Long.parseLong(event.getFolloweeId());
+        boolean unfollow = "0".equals(event.getType());
+        int rows = userFollowEventMapper.update(null, new UpdateWrapper<UserFollowEvent>()
+                .eq("id", event.getEventId()).eq("status", UserFollowEvent.PENDING)
+                .eq("follower_id", Long.valueOf(event.getFollowerId())).eq("followee_id", followeeId)
+                .eq("type", Integer.valueOf(event.getType())).set("status", UserFollowEvent.PROCESSED));
+        if (rows == 0) {
+            return;
+        }
+        // 注册消息中的初始粉丝数是字符串 "0"，转成 long 后再累加。
+        Script adjustCount = new Script(ScriptType.INLINE, "painless",
+                "def count = ctx._source.follower_count; " +
+                "long value = count == null ? 0L : Long.parseLong(count.toString()); " +
+                "ctx._source.follower_count = Math.max(0L, value + (long) params.delta);",
+                Collections.singletonMap("delta", unfollow ? -1L : 1L));
+        UpdateRequest request = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, "_doc", Long.toString(followeeId))
+                .script(adjustCount).retryOnConflict(3);
+        restHighLevelClient.update(request, RequestOptions.DEFAULT);
+    }
+
+    @TransactionalEventListener
+    public void sendFollowAfterCommit(UserFollowVO event) {
+        kafkaTemplate.send(KafkaConstant.USER_FOLLOW_TOPIC_NAME, event.getFolloweeId(), JSON.toJSONString(event))
+                .addCallback(result -> {}, error -> log.error("关注消息发送失败, eventId={}", event.getEventId(), error));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public FollowResponseVO unfollow(Long userId) {
-
+        Long viewerId = UserContext.getUserContext().getId();
+        if (viewerId.equals(userId)) {
+            throw new IllegalArgumentException("不能取关自己");
+        }
+        String key = RedisKeyConstant.USER_FOLLOW_KEY + viewerId;
+        Long removed = stringRedisTemplate.execute(USER_UNFOLLOW_SCRIPT, Collections.singletonList(key), userId.toString());
+        if (removed == null) {
+            throw new IllegalStateException("Redis 取关脚本未返回结果");
+        }
+        if (removed == 1L) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status == STATUS_ROLLED_BACK) {
+                        stringRedisTemplate.opsForSet().add(key, userId.toString());
+                    }
+                }
+            });
+        }
+        // Redis 返回 0 也可能是缓存缺失，以 MySQL 锁定的关系决定是否扣减。
+        UserFollow follow = userFollowMapper.selectOne(new QueryWrapper<UserFollow>()
+                .eq("follower_id", viewerId).eq("followee_id", userId).last("FOR UPDATE"));
+        if (follow != null) {
+            if (userFollowMapper.deleteById(follow.getId()) != 1
+                    || userStatsMapper.changeFollowerCount(userId, -1) != 1
+                    || userStatsMapper.changeFollowingCount(viewerId, -1) != 1) {
+                throw new IllegalStateException("取关失败，关注关系或用户统计异常");
+            }
+            recordFollowEvent(viewerId, userId, 0);
+        }
+        UserStats stats = userStatsMapper.selectById(userId);
+        if (stats == null) {
+            throw new IllegalArgumentException("用户不存在");
+        }
+        boolean followsMe = getFollowedUser(Collections.singletonList(userId.toString())).contains(userId.toString());
+        return FollowResponseVO.builder().relationship(relationship(false, followsMe))
+                .followerCount(stats.getFollowerCount()).build();
     }
 
 
@@ -295,12 +438,14 @@ public class UserServiceImpl implements UserService {
     private String getUserRelationship(String userId, String viewerId, Set<String> followUserIdSet, Set<String> followerUserIdSet) {
         boolean isFollow = false;
         boolean isFollower = false;
+
         if (followUserIdSet != null) {
             isFollow = followUserIdSet.contains(userId);
         }
         if (followerUserIdSet != null) {
             isFollower = followerUserIdSet.contains(userId);
         }
+
         if (isFollow && isFollower) return "MUTUAL";
         if (isFollow) return "FOLLOWING";
         if (isFollower) return "FOLLOWER";
