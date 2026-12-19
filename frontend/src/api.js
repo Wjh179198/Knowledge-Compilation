@@ -2,7 +2,6 @@ import { validAvatarUrl } from './validation.js';
 
 const BASE = '/knowledge/compilation/user';
 const COMMON_BASE = '/knowledge/compilation/common';
-const SEARCH_BASE = '/knowledge/compilation/search';
 
 export const FollowRelationship = Object.freeze({
   NOT_FOLLOWING: 'NOT_FOLLOWING',
@@ -62,7 +61,7 @@ export function createApi(fetcher = globalThis.fetch) {
   return {
     async searchUsers(keyword, page, size, token) {
       const query = new URLSearchParams({ keyword, page, size });
-      const { data } = await request(`/users?${query}`, { base: SEARCH_BASE, method: 'POST', token });
+      const { data } = await request(`/search?${query}`, { method: 'POST', token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean') {
         throw new ApiError('服务未返回有效的搜索结果。');
       }

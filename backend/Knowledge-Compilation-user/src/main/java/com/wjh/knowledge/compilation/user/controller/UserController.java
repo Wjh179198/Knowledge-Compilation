@@ -110,7 +110,7 @@ public class UserController {
      * @param authorization 登录凭证
      * @return 搜索结果
      */
-    @PostMapping("/users")
+    @PostMapping("/search")
     public Result<UserSearchVO> searchUsers(@RequestParam String keyword, @RequestParam Integer page,
                                             @RequestParam Integer size,
                                             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {

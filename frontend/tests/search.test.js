@@ -10,7 +10,7 @@ test('用户搜索通过网关发送编码后的昵称和页码，保留字符�
   };
   const api = createApi(async (url, options) => {
     const request = new URL(url, 'http://localhost');
-    assert.equal(request.pathname, '/knowledge/compilation/search/users');
+    assert.equal(request.pathname, '/knowledge/compilation/user/search');
     assert.deepEqual(Object.fromEntries(request.searchParams), {
       keyword: '知集 & Vue',
       page: '2',

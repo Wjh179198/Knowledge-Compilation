@@ -40,7 +40,7 @@ const users = ref([]);
 const loading = ref(false);
 const error = ref('');
 const hasMore = ref(false);
-const followError = ref('');
+const followErrors = reactive(new Map());
 const pendingFollows = reactive(new Map());
 let page = 0;
 let searchVersion = 0;
@@ -85,7 +85,7 @@ function refreshResults() {
   loading.value = false;
   error.value = '';
   hasMore.value = false;
-  followError.value = '';
+  followErrors.clear();
   if (keyword.value && type.value === 'users') void loadUsers();
 }
 
@@ -126,7 +126,7 @@ async function toggleFollow(user) {
   }
 
   const version = searchVersion;
-  followError.value = '';
+  followErrors.delete(user.id);
   const request = api.setUserFollow(token, user.id, !isFollowing(user));
   pendingFollows.set(user.id, { token, request });
   try {
@@ -140,7 +140,7 @@ async function toggleFollow(user) {
   } catch (failure) {
     if (token !== props.token) return;
     if (failure.status === 401) emit('unauthorized', failure.message);
-    else if (version === searchVersion) followError.value = failure.message;
+    else if (version === searchVersion) followErrors.set(user.id, failure.message);
   } finally {
     if (pendingFollows.get(user.id)?.request === request) pendingFollows.delete(user.id);
   }
@@ -257,18 +257,24 @@ onUnmounted(() => {
                 {{ relationshipLabels[user.relationship] }}
               </span>
             </div>
+            <p
+              v-if="followErrors.has(user.id)"
+              :id="`follow-error-${user.id}`"
+              class="search-follow-error"
+              role="alert"
+            >{{ followErrors.get(user.id) }}</p>
           </div>
           <button
             v-if="canFollow(user)"
             class="button search-follow"
             :class="isFollowing(user) ? 'subtle' : 'primary'"
             :disabled="isChangingFollow(user.id)"
+            :aria-describedby="followErrors.has(user.id) ? `follow-error-${user.id}` : undefined"
             type="button"
             @click="toggleFollow(user)"
           >{{ followButtonLabel(user) }}</button>
         </li>
       </ul>
-      <p v-if="followError" class="form-message error" role="alert">{{ followError }}</p>
       <div v-if="error" class="search-feedback">
         <p role="alert">{{ error }}</p>
         <button class="button subtle" type="button" @click="loadUsers">重试</button>
@@ -376,6 +382,13 @@ onUnmounted(() => {
 .search-follow {
   flex: none;
   padding: 8px 12px;
+}
+
+.search-follow-error {
+  margin: 6px 0 0;
+  color: var(--accent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .search-user-name,
