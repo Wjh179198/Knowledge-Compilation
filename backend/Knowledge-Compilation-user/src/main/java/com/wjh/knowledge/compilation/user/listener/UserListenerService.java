@@ -48,7 +48,7 @@ public class UserListenerService {
     @KafkaListener(topics = KafkaConstant.USER_UPDATE_TOPIC_NAME, groupId = KafkaConstant.USER_UPDATE_TOPIC_GROUP_NAME)
     public void listenUserUpdate(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
         UserToElasticsearchVO userAccount = readUser(record);
-        UpdateRequest updateRequest = new UpdateRequest().doc(new IndexRequest(ElasticsearchConstant.USER_INDEX_NAME).id(userAccount.getId()));
+        UpdateRequest updateRequest = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, "_doc", userAccount.getId());
         updateRequest.doc(JSON.toJSONString(userAccount, INDEX_JSON_CONFIG), XContentType.JSON);
         restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);
         acknowledgment.acknowledge();

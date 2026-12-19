@@ -240,11 +240,14 @@ public class UserServiceImpl implements UserService {
         if (rows == 0) {
             return;
         }
-        // 注册消息中的初始粉丝数是字符串 "0"，转成 long 后再累加。
+        // 兼容旧文档中的字符串 "0" 和浮点数 1.0，写回时保持 long。
         Script adjustCount = new Script(ScriptType.INLINE, "painless",
                 "def count = ctx._source.follower_count; " +
-                "long value = count == null ? 0L : Long.parseLong(count.toString()); " +
-                "ctx._source.follower_count = Math.max(0L, value + (long) params.delta);",
+                "long value = 0L; " +
+                "if (count instanceof Number) { value = ((Number) count).longValue(); } " +
+                "else if (count != null) { value = Long.parseLong(count.toString()); } " +
+                "long next = value + (long) params.delta; " +
+                "ctx._source.follower_count = next < 0L ? 0L : next;",
                 Collections.singletonMap("delta", unfollow ? -1L : 1L));
         UpdateRequest request = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, "_doc", Long.toString(followeeId))
                 .script(adjustCount).retryOnConflict(3);
@@ -420,8 +423,8 @@ public class UserServiceImpl implements UserService {
                         .nickname(userToElasticsearchVO.getNickname())
                         .avatarUrl(userToElasticsearchVO.getAvatarUrl())
                         .isVerified(Boolean.TRUE.equals(userToElasticsearchVO.getIsVerified()))
-                        .followerCount(userToElasticsearchVO.getFollowerCount() == null ? 0L : Long.parseLong(userToElasticsearchVO.getFollowerCount()))
-                        .articleCount(userToElasticsearchVO.getArticleCount() == null ? 0L : Long.parseLong(userToElasticsearchVO.getArticleCount()))
+                        .followerCount(userToElasticsearchVO.getFollowerCount() == null ? 0L : userToElasticsearchVO.getFollowerCount())
+                        .articleCount(userToElasticsearchVO.getArticleCount() == null ? 0L : userToElasticsearchVO.getArticleCount())
                         .build());
             }
         }
@@ -457,11 +460,11 @@ public class UserServiceImpl implements UserService {
         UserToElasticsearchVO userToElasticsearchVO = new UserToElasticsearchVO();
         userToElasticsearchVO.setId(userAccount.getId().toString());
         userToElasticsearchVO.setPhone(userAccount.getPhone());
-        userToElasticsearchVO.setIsVerified(userAccount.getIsVerified().toString());
+        userToElasticsearchVO.setIsVerified(Integer.valueOf(1).equals(userAccount.getIsVerified()));
         userToElasticsearchVO.setNickname(userAccount.getNickname());
         userToElasticsearchVO.setAvatarUrl(userAccount.getAvatarUrl());
         userToElasticsearchVO.setAccountStatus(userAccount.getAccountStatus().toString());
-        userToElasticsearchVO.setArticleCount(userStats.getArticleCount().toString());
+        userToElasticsearchVO.setArticleCount(userStats.getArticleCount());
         return userToElasticsearchVO;
     }
 

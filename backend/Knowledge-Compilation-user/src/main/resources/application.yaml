@@ -34,11 +34,13 @@ spring:
     scheme: ${knowledge-compilation-user.elasticsearch.scheme}
   kafka:
     bootstrap-servers: ${knowledge-compilation-user.kafka.bootstrap-servers}
+    listener:
+      ack-mode: manual_immediate
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       auto-offset-reset: ${knowledge-compilation-user.kafka.consumer.auto-offset-reset:earliest}
-      enable-auto-commit: ${knowledge-compilation-user.kafka.consumer.enable-auto-commit}
+      enable-auto-commit: ${knowledge-compilation-user.kafka.consumer.enable-auto-commit:false}
     producer:
       key-serializer: ${knowledge-compilation-user.kafka.producer.key-serializer}
       value-serializer: ${knowledge-compilation-user.kafka.producer.value-serializer}

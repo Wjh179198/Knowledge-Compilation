@@ -18,11 +18,11 @@ public class UserToElasticsearchVO implements Serializable {
     /** 手机号 */
     private String phone;
     /** 是否大V */
-    private String isVerified;
+    private Boolean isVerified;
     /** 粉丝数 */
-    private String followerCount;
+    private Long followerCount;
     /** 文章数 */
-    private String articleCount;
+    private Long articleCount;
     /** 账号状态 */
     private String accountStatus;
 }

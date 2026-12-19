@@ -95,11 +95,11 @@ public class RegisterServiceImpl implements RegisterService {
         userToElasticsearchVO.setId(String.valueOf(userAccount.getId()));
         userToElasticsearchVO.setPhone(userAccount.getPhone());
         userToElasticsearchVO.setNickname(userAccount.getNickname());
-        userToElasticsearchVO.setIsVerified("0");
+        userToElasticsearchVO.setIsVerified(false);
         userToElasticsearchVO.setAvatarUrl(userAccount.getAvatarUrl());
-        userToElasticsearchVO.setFollowerCount("0");
+        userToElasticsearchVO.setFollowerCount(0L);
         userToElasticsearchVO.setAccountStatus("1");
-        userToElasticsearchVO.setArticleCount("0");
+        userToElasticsearchVO.setArticleCount(0L);
         return userToElasticsearchVO;
     }
 }
