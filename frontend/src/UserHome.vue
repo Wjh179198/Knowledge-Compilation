@@ -40,6 +40,8 @@ const more = ref(false);
 const busy = ref(false);
 const listError = ref('');
 let page = 0;
+let cursor = null;
+const seenIds = new Set();
 let generation = 0;
 let active = true;
 
@@ -83,15 +85,15 @@ async function loadMore() {
   busy.value = true;
   listError.value = '';
   try {
-    const data = await api.homeList(id, section.value, page + 1, props.token);
+    const data = await api.homeList(id, section.value, people.value ? cursor : page + 1, props.token);
     if (version !== generation) return;
-    const seen = new Set(items.value.map(item => String(item.id)));
     for (const item of data.items) {
-      if (seen.has(String(item.id))) continue;
-      seen.add(String(item.id));
+      if (seenIds.has(String(item.id))) continue;
+      seenIds.add(String(item.id));
       items.value.push(item);
     }
-    page++;
+    if (people.value) cursor = data.hasMore ? data.nextCursor : null;
+    else page++;
     more.value = data.hasMore;
   } catch (error) {
     if (version === generation) fail(error, listError);
@@ -103,6 +105,8 @@ async function loadMore() {
 function resetList() {
   generation++;
   items.value = [];
+  seenIds.clear();
+  cursor = null;
   page = 0;
   busy.value = more.value = false;
   listError.value = '';

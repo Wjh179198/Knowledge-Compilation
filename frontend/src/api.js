@@ -67,13 +67,28 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return data;
     },
-    async homeList(id, section, page, token) {
+    async homeList(id, section, position, token) {
       if (!['following', 'followers', 'activities', 'liked-articles'].includes(section)) {
         throw new ApiError('不支持的列表类型。');
       }
-      const { data } = await request(`/${encodeURIComponent(id)}/${section}?page=${page}&size=20`, { token });
+      const byCursor = section === 'following' || section === 'followers';
+      const query = new URLSearchParams();
+      if (byCursor) {
+        if (position != null) query.set('cursor', position);
+      } else {
+        query.set('page', position);
+      }
+      query.set('size', '20');
+      const { data } = await request(`/${encodeURIComponent(id)}/${section}?${query}`, { token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
           data.items.some(item => !item?.id)) throw new ApiError('列表数据不完整。');
+      if (byCursor && data.hasMore) {
+        const next = data.nextCursor;
+        if (!data.items.length || typeof next !== 'string' || !/^[1-9]\d*$/.test(next) ||
+            (position != null && BigInt(next) >= BigInt(position))) {
+          throw new ApiError('列表游标无效，请重试。');
+        }
+      }
       return data;
     },
     async searchUsers(keyword, page, size, token) {
