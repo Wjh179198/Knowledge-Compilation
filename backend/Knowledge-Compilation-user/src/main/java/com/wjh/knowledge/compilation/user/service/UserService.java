@@ -35,4 +35,6 @@ public interface UserService {
     UserSearchFollowVO getFollowing(Long userId, Long cursor, Integer size);
 
     UserSearchFollowVO getFollowers(Long userId, Long cursor, Integer size);
+
+    UserActivityVO getUserActivities(Long userId, Long cursor, Integer size);
 }

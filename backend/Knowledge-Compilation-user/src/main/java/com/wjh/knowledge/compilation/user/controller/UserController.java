@@ -219,4 +219,19 @@ public class UserController {
         }
         return Result.success(userService.getFollowers(userId, cursor, size), "查询成功");
     }
+
+    /**
+     * 获取用户动态
+     * @param userId 用户ID
+     * @param cursor 游标
+     * @param size 大小
+     * @return 用户动态列表
+     */
+    @GetMapping("/{userId}/activities")
+    public Result<UserActivityVO> getUserActivities(@PathVariable Long userId, @RequestParam(required = false) Long cursor, @RequestParam Integer size) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        return Result.success(userService.getUserActivities(userId, cursor, size), "查询成功");
+    }
 }

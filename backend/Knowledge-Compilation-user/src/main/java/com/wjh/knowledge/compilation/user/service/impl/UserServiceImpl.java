@@ -286,6 +286,7 @@ public class UserServiceImpl implements UserService {
         if (removed == null) {
             throw new IllegalStateException("Redis 取关脚本未返回结果");
         }
+
         if (removed == 1L) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
                 @Override
@@ -296,6 +297,7 @@ public class UserServiceImpl implements UserService {
                 }
             });
         }
+
         // Redis 返回 0 也可能是缓存缺失，以 MySQL 锁定的关系决定是否扣减。
         UserFollow follow = userFollowMapper.selectOne(new QueryWrapper<UserFollow>()
                 .eq("follower_id", viewerId).eq("followee_id", userId).last("FOR UPDATE"));
@@ -525,6 +527,69 @@ public class UserServiceImpl implements UserService {
                 .items(items)
                 .hasMore(hasMore)
                 .cursor(nextCursor)
+                .build();
+    }
+
+    @Override
+    public UserActivityVO getUserActivities(Long userId, Long cursor, Integer size) {
+        UserAccount userAccount = userAccountMapper.selectById(userId);
+        if (userAccount == null) {
+            return UserActivityVO.builder().items(Collections.emptyList()).hasMore(false).nextCursor(null).build();
+        }
+        size = Math.min(size, MAX_PAGE_SIZE);
+
+        LambdaQueryWrapper<ActivityEvent> lambdaQueryWrapper = new LambdaQueryWrapper<>();
+        lambdaQueryWrapper.eq(ActivityEvent::getActorUserId, userId)
+                .lt(cursor != null, ActivityEvent::getId, cursor)
+                .orderByDesc(ActivityEvent::getId)
+                .last("LIMIT " + (size + 1));
+
+        // 过滤掉非公开动态
+        if (!UserContext.getUserContext().getId().equals(userId)) {
+            lambdaQueryWrapper.eq(ActivityEvent::getVisibility, 1);
+        }
+
+        List<ActivityEvent> activityEvents = activityEventMapper.selectList(lambdaQueryWrapper);
+        boolean hasMore = activityEvents.size() > size;
+
+        if (hasMore) {
+            activityEvents.remove(activityEvents.size() - 1);
+        }
+        String nextCursor = hasMore ? String.valueOf(activityEvents.get(activityEvents.size() - 1).getId()) : null;
+
+        List<String> targetUserIds = activityEvents.stream().filter(event -> event.getActionType().equals(ActivityTypeEnum.USER_FOLLOW.code))
+                .map(event -> event.getTargetId().toString()).collect(Collectors.toList());
+        Map<String, UserAccountVO> userAccountVOMap;
+        if (!targetUserIds.isEmpty()) {
+            List<UserAccount> userAccountList = userAccountMapper.selectList(new QueryWrapper<UserAccount>().in("id", targetUserIds));
+            Set<String> followerIdSet = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_KEY + UserContext.getUserContext().getId().toString());
+            Set<String> followedUser = getFollowedUser(targetUserIds);
+            userAccountVOMap = userAccountList.stream().map(user -> UserAccountVO.builder()
+                    .id(user.getId().toString())
+                    .nickname(user.getNickname())
+                    .avatarUrl(user.getAvatarUrl())
+                    .isVerified(user.getIsVerified().equals(1))
+                    .relationship(getUserRelationship(user.getId().toString(), UserContext.getUserContext().getId().toString(), followerIdSet, followedUser))
+                    .build()).collect(Collectors.toMap(UserAccountVO::getId, user -> user));
+        } else {
+            userAccountVOMap = new HashMap<>();
+        }
+
+        List<UserActivityVO.Item> items = activityEvents.stream().map(event -> UserActivityVO.Item.builder()
+                .id(event.getId().toString())
+                .actionType(event.getActionType())
+                .targetType(event.getTargetType())
+                .targetId(event.getTargetId().toString())
+                .targetUser(event.getActionType().equals(ActivityTypeEnum.USER_FOLLOW.code) ? userAccountVOMap.get(event.getTargetId().toString()) : null)
+                .articleId(event.getArticleId())
+                .contentExcerptSnapshot(event.getContentExcerptSnapshot())
+                .targetTitleSnapshot(event.getTargetTitleSnapshot())
+                .createdAt(event.getCreatedAt()).build()).collect(Collectors.toList());
+
+        return UserActivityVO.builder()
+                .items(items)
+                .hasMore(hasMore)
+                .nextCursor(nextCursor)
                 .build();
     }
 
