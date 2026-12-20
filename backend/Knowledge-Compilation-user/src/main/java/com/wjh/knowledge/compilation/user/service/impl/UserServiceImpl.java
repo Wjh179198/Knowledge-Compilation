@@ -10,15 +10,10 @@ import com.wjh.knowledge.compilation.user.context.UserContext;
 import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UserContextDTO;
-import com.wjh.knowledge.compilation.user.entity.UserAccount;
-import com.wjh.knowledge.compilation.user.entity.UserFollow;
-import com.wjh.knowledge.compilation.user.entity.UserFollowEvent;
-import com.wjh.knowledge.compilation.user.entity.UserStats;
+import com.wjh.knowledge.compilation.user.entity.*;
+import com.wjh.knowledge.compilation.user.enums.ActivityTypeEnum;
 import com.wjh.knowledge.compilation.user.exception.SearchException;
-import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
-import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
-import com.wjh.knowledge.compilation.user.mapper.UserFollowEventMapper;
-import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
+import com.wjh.knowledge.compilation.user.mapper.*;
 import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
 import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
@@ -111,6 +106,8 @@ public class UserServiceImpl implements UserService {
     private UserFollowEventMapper userFollowEventMapper;
     @Autowired
     private RestHighLevelClient restHighLevelClient;
+    @Autowired
+    private ActivityEventMapper activityEventMapper;
 
     @Override
     public CurrentUserVO updateProfile(UpdateProfileRequestDTO updateProfileRequestDTO) {
@@ -240,6 +237,14 @@ public class UserServiceImpl implements UserService {
         if (rows == 0) {
             return;
         }
+        // 写入用户动态
+        activityEventMapper.insert(ActivityEvent.builder()
+                .actorUserId(Long.valueOf(event.getFollowerId()))
+                .actionType(ActivityTypeEnum.USER_FOLLOW.code)
+                .targetId(followeeId)
+                .targetType(ActivityTypeEnum.USER_FOLLOW.code)
+                .visibility(1)
+                .createdAt(LocalDateTime.now()).build());
         // 兼容旧文档中的字符串 "0" 和浮点数 1.0，写回时保持 long。
         Script adjustCount = new Script(ScriptType.INLINE, "painless",
                 "def count = ctx._source.follower_count; " +

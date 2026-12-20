@@ -17,6 +17,7 @@ public class UserFollowVO implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private Long eventId;
+
     private String followerId;
 
     private String followeeId;
