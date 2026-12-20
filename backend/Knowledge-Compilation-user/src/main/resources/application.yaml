@@ -45,6 +45,11 @@ spring:
       key-serializer: ${knowledge-compilation-user.kafka.producer.key-serializer}
       value-serializer: ${knowledge-compilation-user.kafka.producer.value-serializer}
       acks: ${knowledge-compilation-user.kafka.producer.acks}
+  threadpool:
+    coreSize: ${knowledge-compilation-user.threadpool.coreSize}
+    maxSize: ${knowledge-compilation-user.threadpool.maxSize}
+    keepAliveTime: ${knowledge-compilation-user.threadpool.keepAliveTime}
+
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml

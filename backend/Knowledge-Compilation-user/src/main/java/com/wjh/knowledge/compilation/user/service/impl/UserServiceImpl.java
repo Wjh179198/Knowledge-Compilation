@@ -1,6 +1,7 @@
 package com.wjh.knowledge.compilation.user.service.impl;
 
 import com.alibaba.fastjson.JSON;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.wjh.knowledge.compilation.user.constant.ElasticsearchConstant;
@@ -11,13 +12,12 @@ import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.user.entity.*;
+import com.wjh.knowledge.compilation.user.enums.ActivityTargetType;
 import com.wjh.knowledge.compilation.user.enums.ActivityTypeEnum;
 import com.wjh.knowledge.compilation.user.exception.SearchException;
 import com.wjh.knowledge.compilation.user.mapper.*;
 import com.wjh.knowledge.compilation.user.service.UserService;
-import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
-import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
-import com.wjh.knowledge.compilation.user.vo.UserSearchVO;
+import com.wjh.knowledge.compilation.user.vo.*;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
@@ -56,6 +56,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.stream.Collectors;
 
 /**
@@ -108,6 +110,8 @@ public class UserServiceImpl implements UserService {
     private RestHighLevelClient restHighLevelClient;
     @Autowired
     private ActivityEventMapper activityEventMapper;
+    @Autowired
+    private ThreadPoolExecutor threadPoolExecutor;
 
     @Override
     public CurrentUserVO updateProfile(UpdateProfileRequestDTO updateProfileRequestDTO) {
@@ -237,14 +241,19 @@ public class UserServiceImpl implements UserService {
         if (rows == 0) {
             return;
         }
-        // 写入用户动态
-        activityEventMapper.insert(ActivityEvent.builder()
-                .actorUserId(Long.valueOf(event.getFollowerId()))
-                .actionType(ActivityTypeEnum.USER_FOLLOW.code)
-                .targetId(followeeId)
-                .targetType(ActivityTypeEnum.USER_FOLLOW.code)
-                .visibility(1)
-                .createdAt(LocalDateTime.now()).build());
+        if (!unfollow) {
+            activityEventMapper.insert(ActivityEvent.builder()
+                    .actorUserId(Long.valueOf(event.getFollowerId()))
+                    .actionType(ActivityTypeEnum.USER_FOLLOW.code)
+                    .targetId(followeeId)
+                    .targetType(ActivityTargetType.USER.code)
+                    .visibility(1)
+                    .createdAt(LocalDateTime.now()).build());
+        }
+        adjustFollowerCount(followeeId, unfollow ? -1L : 1L);
+    }
+
+    void adjustFollowerCount(long followeeId, long delta) throws IOException {
         // 兼容旧文档中的字符串 "0" 和浮点数 1.0，写回时保持 long。
         Script adjustCount = new Script(ScriptType.INLINE, "painless",
                 "def count = ctx._source.follower_count; " +
@@ -253,7 +262,7 @@ public class UserServiceImpl implements UserService {
                 "else if (count != null) { value = Long.parseLong(count.toString()); } " +
                 "long next = value + (long) params.delta; " +
                 "ctx._source.follower_count = next < 0L ? 0L : next;",
-                Collections.singletonMap("delta", unfollow ? -1L : 1L));
+                Collections.singletonMap("delta", delta));
         UpdateRequest request = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, "_doc", Long.toString(followeeId))
                 .script(adjustCount).retryOnConflict(3);
         restHighLevelClient.update(request, RequestOptions.DEFAULT);
@@ -387,6 +396,135 @@ public class UserServiceImpl implements UserService {
         return UserSearchVO.builder()
                 .items(userAccountList)
                 .hasMore(hasMore)
+                .build();
+    }
+
+    @Override
+    public UserHomeVO getUserHome(Long userId) {
+        // 登录上下文只在请求线程中可用，线程池任务只捕获访问者 ID。
+        Long viewerId = UserContext.getUserContext().getId();
+        UserHomeVO userHomeVO = new UserHomeVO();
+
+        CompletableFuture<Void> getBasicInformationFuture = CompletableFuture.runAsync(() -> {
+            UserAccount userAccount = userAccountMapper.selectById(userId);
+            if (userAccount == null) {
+                return;
+            }
+            userHomeVO.setId(userAccount.getId().toString());
+            userHomeVO.setNickname(userAccount.getNickname());
+            userHomeVO.setAvatarUrl(userAccount.getAvatarUrl());
+            userHomeVO.setBio(userAccount.getBio());
+            userHomeVO.setIsVerified(Integer.valueOf(1).equals(userAccount.getIsVerified()));
+        }, threadPoolExecutor);
+
+        CompletableFuture<Void> getAdditionalInformationFuture = CompletableFuture.runAsync(() -> {
+            UserStats userStats = userStatsMapper.selectOne(new QueryWrapper<UserStats>().eq("user_id", userId));
+            if (userStats == null) {
+                return;
+            }
+            userHomeVO.setFollowerCount(userStats.getFollowerCount());
+            userHomeVO.setFollowingCount(userStats.getFollowingCount());
+            userHomeVO.setArticleCount(userStats.getArticleCount());
+        }, threadPoolExecutor);
+
+        CompletableFuture<Void> getRelationshipFuture = CompletableFuture.runAsync(() -> {
+            if (viewerId.equals(userId)) {
+                userHomeVO.setRelationship("SELF");
+                return;
+            }
+            boolean following = Boolean.TRUE.equals(stringRedisTemplate.opsForSet()
+                    .isMember(RedisKeyConstant.USER_FOLLOW_KEY + viewerId, userId.toString()));
+            boolean followedByTarget = userFollowMapper.selectCount(new QueryWrapper<UserFollow>()
+                    .eq("follower_id", userId).eq("followee_id", viewerId)) > 0;
+            userHomeVO.setRelationship(relationship(following, followedByTarget));
+        }, threadPoolExecutor);
+
+        CompletableFuture.allOf(getBasicInformationFuture, getAdditionalInformationFuture, getRelationshipFuture).join();
+
+        return userHomeVO;
+    }
+
+    @Override
+    public UserSearchFollowVO getFollowing(Long userId, Long cursor, Integer size) {
+        UserAccount userAccount = userAccountMapper.selectById(userId);
+        if (userAccount == null) {
+            return UserSearchFollowVO.builder().items(Collections.emptyList()).hasMore(false).cursor(null).build();
+        }
+        size = Math.min(size, MAX_PAGE_SIZE);
+
+        LambdaQueryWrapper<UserFollow> lambdaQueryWrapper = new LambdaQueryWrapper<>();
+        lambdaQueryWrapper.eq(UserFollow::getFollowerId, userId)
+                .lt(cursor != null, UserFollow::getId, cursor)
+                .orderByDesc(UserFollow::getId)
+                .last("LIMIT " + (size + 1));
+
+        List<UserFollow> userFollows = userFollowMapper.selectList(lambdaQueryWrapper);
+        boolean hasMore = userFollows.size() > size;
+
+        if (hasMore) {
+            userFollows.remove(userFollows.size() - 1);
+        }
+
+        String nextCursor = hasMore ? String.valueOf(userFollows.get(userFollows.size() - 1).getId()) : null;
+
+        Set<Long> followeeUserId = userFollows.stream().map(UserFollow::getFolloweeId).collect(Collectors.toSet());
+        List<UserSearchFollowVO.UserAccount> items = Collections.emptyList();
+        if (!followeeUserId.isEmpty()) {
+            List<UserAccount> userAccountList = userAccountMapper.selectList(new QueryWrapper<UserAccount>().in("id", followeeUserId));
+            items = userAccountList.stream().map(user -> UserSearchFollowVO.UserAccount.builder()
+                    .id(user.getId().toString())
+                    .nickname(user.getNickname())
+                    .avatarUrl(user.getAvatarUrl())
+                    .isVerified(user.getIsVerified().equals(1))
+                    .build()).collect(Collectors.toList());
+        }
+
+        return UserSearchFollowVO.builder()
+                .items(items)
+                .hasMore(hasMore)
+                .cursor(nextCursor)
+                .build();
+    }
+
+    @Override
+    public UserSearchFollowVO getFollowers(Long userId, Long cursor, Integer size) {
+        UserAccount userAccount = userAccountMapper.selectById(userId);
+        if (userAccount == null) {
+            return UserSearchFollowVO.builder().items(Collections.emptyList()).hasMore(false).cursor(null).build();
+        }
+        size = Math.min(size, MAX_PAGE_SIZE);
+
+        LambdaQueryWrapper<UserFollow> lambdaQueryWrapper = new LambdaQueryWrapper<>();
+        lambdaQueryWrapper.eq(UserFollow::getFolloweeId, userId)
+                .lt(cursor != null, UserFollow::getId, cursor)
+                .orderByDesc(UserFollow::getId)
+                .last("LIMIT " + (size + 1));
+
+        List<UserFollow> userFollows = userFollowMapper.selectList(lambdaQueryWrapper);
+        boolean hasMore = userFollows.size() > size;
+
+        if (hasMore) {
+            userFollows.remove(userFollows.size() - 1);
+        }
+
+        String nextCursor = hasMore ? String.valueOf(userFollows.get(userFollows.size() - 1).getId()) : null;
+
+        Set<Long> followerUserId = userFollows.stream().map(UserFollow::getFollowerId).collect(Collectors.toSet());
+        List<UserSearchFollowVO.UserAccount> items = Collections.emptyList();
+        if (!followerUserId.isEmpty()) {
+            List<UserAccount> userAccountList = userAccountMapper.selectList(new QueryWrapper<UserAccount>().in("id", followerUserId));
+            items = userAccountList.stream().map(user -> UserSearchFollowVO.UserAccount.builder()
+                    .id(user.getId().toString())
+                    .nickname(user.getNickname())
+                    .avatarUrl(user.getAvatarUrl())
+                    .isVerified(user.getIsVerified().equals(1))
+                    .build()).collect(Collectors.toList());
+        }
+
+        return UserSearchFollowVO.builder()
+                .items(items)
+                .hasMore(hasMore)
+                .cursor(nextCursor)
                 .build();
     }
 

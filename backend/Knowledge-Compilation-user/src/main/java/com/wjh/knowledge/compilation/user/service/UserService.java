@@ -2,9 +2,7 @@ package com.wjh.knowledge.compilation.user.service;
 
 import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
-import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
-import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
-import com.wjh.knowledge.compilation.user.vo.UserSearchVO;
+import com.wjh.knowledge.compilation.user.vo.*;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
 
 import java.io.IOException;
@@ -31,4 +29,10 @@ public interface UserService {
     Map<String, String> getFollowRelationships(List<String> targetUserList);
 
     UserSearchVO searchUser(String keyword, Integer page, Integer size);
+
+    UserHomeVO getUserHome(Long userId);
+
+    UserSearchFollowVO getFollowing(Long userId, Long cursor, Integer size);
+
+    UserSearchFollowVO getFollowers(Long userId, Long cursor, Integer size);
 }

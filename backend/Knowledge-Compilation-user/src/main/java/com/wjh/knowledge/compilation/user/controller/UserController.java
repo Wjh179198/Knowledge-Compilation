@@ -6,9 +6,7 @@ import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.exception.SearchException;
 import com.wjh.knowledge.compilation.user.result.Result;
 import com.wjh.knowledge.compilation.user.service.UserService;
-import com.wjh.knowledge.compilation.user.vo.CurrentUserVO;
-import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
-import com.wjh.knowledge.compilation.user.vo.UserSearchVO;
+import com.wjh.knowledge.compilation.user.vo.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
@@ -136,11 +134,21 @@ public class UserController {
         return Result.success(followedUserList, "查询成功");
     }
 
+    /**
+     * 关注用户
+     * @param userId 用户ID
+     * @return 关注结果
+     */
     @PutMapping("/{userId}/follow")
     public Result<FollowResponseVO> follow(@PathVariable Long userId) {
         return changeFollow(userId, true);
     }
 
+    /**
+     * 取关用户
+     * @param userId 用户ID
+     * @return 取关结果
+     */
     @DeleteMapping("/{userId}/follow")
     public Result<FollowResponseVO> unfollow(@PathVariable Long userId) {
         return changeFollow(userId, false);
@@ -167,5 +175,48 @@ public class UserController {
             return Result.error("一次最多查询 50 个用户", HttpStatus.BAD_REQUEST.value());
         }
         return Result.success(userService.getFollowRelationships(targetUserList), "查询成功");
+    }
+
+    /**
+     * 获取用户主页
+     * @param userId 用户ID
+     * @return 用户主页信息
+     */
+    @GetMapping("/{userId}/home")
+    public Result<UserHomeVO> getUserHome(@PathVariable Long userId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        return Result.success(userService.getUserHome(userId), "查询成功");
+    }
+
+    /**
+     * 获取关注列表
+     * @param userId 用户ID
+     * @param cursor 游标
+     * @param size 大小
+     * @return 关注列表
+     */
+    @GetMapping("/{userId}/following")
+    public Result<UserSearchFollowVO> getFollowing (@PathVariable Long userId, @RequestParam(required = false) Long cursor, @RequestParam Integer size) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        return Result.success(userService.getFollowing(userId, cursor, size), "查询成功");
+    }
+
+    /**
+     * 获取粉丝列表
+     * @param userId 用户ID
+     * @param cursor 游标
+     * @param size 大小
+     * @return 粉丝列表
+     */
+    @GetMapping("/{userId}/followers")
+    public Result<UserSearchFollowVO> getFollowers (@PathVariable Long userId, @RequestParam(required = false) Long cursor, @RequestParam Integer size) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        return Result.success(userService.getFollowers(userId, cursor, size), "查询成功");
     }
 }
