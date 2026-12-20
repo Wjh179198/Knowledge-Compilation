@@ -59,6 +59,23 @@ export function createApi(fetcher = globalThis.fetch) {
     } finally { clearTimeout(timeout); }
   }
   return {
+    async userHome(id, token) {
+      const { data } = await request(`/${encodeURIComponent(id)}/home`, { token });
+      if (String(data?.id) !== String(id) || typeof data.nickname !== 'string' ||
+          ![data.followingCount, data.followerCount, data.articleCount].every(n => Number.isSafeInteger(n) && n >= 0)) {
+        throw new ApiError('用户主页资料不完整。');
+      }
+      return data;
+    },
+    async homeList(id, section, page, token) {
+      if (!['following', 'followers', 'activities', 'liked-articles'].includes(section)) {
+        throw new ApiError('不支持的列表类型。');
+      }
+      const { data } = await request(`/${encodeURIComponent(id)}/${section}?page=${page}&size=20`, { token });
+      if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
+          data.items.some(item => !item?.id)) throw new ApiError('列表数据不完整。');
+      return data;
+    },
     async searchUsers(keyword, page, size, token) {
       const query = new URLSearchParams({ keyword, page, size });
       const { data } = await request(`/search?${query}`, { method: 'POST', token });

@@ -3,12 +3,13 @@ import { onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { api, FollowRelationship } from './api.js';
 import { highlightNickname } from './searchHighlight.js';
 import { validAvatarUrl } from './validation.js';
+import { profileUrl } from './profileRoute.js';
 
 const props = defineProps({
   token: { type: String, default: '' },
   currentUserId: { type: [String, Number], default: null },
 });
-const emit = defineEmits(['request-login', 'unauthorized']);
+const emit = defineEmits(['request-login', 'unauthorized', 'preview']);
 
 const MAX_KEYWORD_LENGTH = 64;
 const PAGE_SIZE = 20;
@@ -226,7 +227,7 @@ onUnmounted(() => {
     <div v-else :aria-busy="loading">
       <ul v-if="users.length" class="search-users">
         <li v-for="user in users" :key="user.id" class="search-user">
-          <span class="search-avatar" aria-hidden="true">
+          <a class="search-avatar" :href="profileUrl(user.id)" :aria-label="user.nickname + '的主页'" @click="emit('preview', user)">
             {{ Array.from(user.nickname || '知')[0] }}
             <img
               v-if="validAvatarUrl(user.avatarUrl)"
@@ -238,16 +239,16 @@ onUnmounted(() => {
               referrerpolicy="no-referrer"
               @error="$event.currentTarget.hidden = true"
             />
-          </span>
+          </a>
           <div class="search-user-details">
             <div class="search-user-name">
-              <strong>
+              <a :href="profileUrl(user.id)" @click="emit('preview', user)"><strong>
                 <component
                   :is="part.highlighted ? 'mark' : 'span'"
                   v-for="(part, index) in highlightNickname(user.nickname || '知集用户', keyword)"
                   :key="index"
                 >{{ part.text }}</component>
-              </strong>
+              </strong></a>
               <span v-if="user.isVerified" class="search-verified">大V</span>
             </div>
             <div class="search-user-counts">
@@ -291,6 +292,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.search-user-name a:hover { color: var(--accent); }
 .search-title {
   margin-bottom: 20px;
 }

@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import AccountSettings from './AccountSettings.vue';
 import SiteSearch from './SiteSearch.vue';
+import UserHome from './UserHome.vue';
+import { profileUrl, readProfile } from './profileRoute.js';
 import { api } from './api.js';
 import { validate, validPhone } from './validation.js';
 
@@ -18,6 +20,14 @@ const busy = ref(false);
 const sending = ref(false);
 const showPassword = ref(false);
 const user = ref(null);
+const profilePage = ref(readProfile(window.location.hash));
+const preview = ref(null);
+const restoring = ref(true);
+function syncProfile() {
+  profilePage.value = readProfile(window.location.hash);
+  if (accountMenu.value) accountMenu.value.open = false;
+  window.scrollTo(0, 0);
+}
 const token = ref('');
 const sessionKey = 'knowledge-compilation:access-token';
 let sessionVersion = 0;
@@ -33,6 +43,7 @@ const title = computed(() => isRegister.value ? '从这里，开始分享。' : 
 
 function setSession(nextToken, nextUser = null) {
   sessionVersion++;
+  if (token.value !== nextToken) preview.value = null;
   token.value = nextToken;
   user.value = nextUser;
   try {
@@ -157,11 +168,14 @@ function clearSession(message) {
 }
 
 onMounted(async () => {
+  window.addEventListener('hashchange', syncProfile);
   interval = setInterval(() => { now.value = Date.now(); }, 1000);
   let savedToken;
-  try { savedToken = sessionStorage.getItem(sessionKey); } catch { return; }
+  try { savedToken = sessionStorage.getItem(sessionKey); } catch { /* 无持久会话 */ }
   if (savedToken) await loadCurrentUser(savedToken);
+  restoring.value = false;
 });
+onUnmounted(() => window.removeEventListener('hashchange', syncProfile));
 onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; });
 </script>
 
@@ -169,7 +183,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
   <div class="site-shell">
     <header class="site-header">
       <a href="/" class="brand" aria-label="知集首页"><span class="brand-mark">知</span><span>知集<span class="brand-caption">KNOWLEDGE COMPILATION</span></span></a>
-      <nav aria-label="主导航"><a class="nav-current" href="/" aria-current="page">首页</a></nav>
+      <nav aria-label="主导航"><a :class="{ 'nav-current': !profilePage }" href="/" :aria-current="!profilePage ? 'page' : undefined">首页</a></nav>
       <div class="account-actions">
         <details v-if="user" ref="accountMenu" class="account-menu">
           <summary class="button subtle">
@@ -178,6 +192,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
             <span aria-hidden="true">⌄</span>
           </summary>
           <div class="account-menu-actions">
+            <a v-if="user.id" :href="profileUrl(user.id)" @click="accountMenu.open = false">我的主页</a>
             <button :disabled="loggingOut || openingSettings" @click="openSettings('profile')">{{ openingSettings ? '正在读取资料…' : '编辑个人资料' }}</button>
             <button :disabled="loggingOut || openingSettings" @click="openSettings('password')">修改密码</button>
             <button :disabled="loggingOut || openingSettings" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button>
@@ -188,7 +203,12 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
     </header>
 
     <main class="home-content">
-      <SiteSearch
+      <UserHome v-if="profilePage" :key="profilePage.id" :route="profilePage"
+                :token="token" :viewer="user" :preview="preview" :restoring="restoring"
+                @preview="preview = $event" @request-login="openAuth"
+                @edit="openSettings('profile')" @unauthorized="clearSession" />
+      <SiteSearch v-else
+        @preview="preview = $event"
         :token="token"
         :current-user-id="user?.id"
         @request-login="openAuth"

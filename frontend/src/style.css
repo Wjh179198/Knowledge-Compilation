@@ -38,6 +38,7 @@
   box-shadow: 0 8px 24px #22251e1c;
 }
 
+.account-menu-actions a,
 .account-menu-actions button {
   padding: 8px 12px;
   border-radius: 5px;
@@ -45,6 +46,7 @@
   font-size: 14px;
 }
 
+.account-menu-actions a:hover,
 .account-menu-actions button:hover:not(:disabled) {
   background: #f8f7f4;
 }
