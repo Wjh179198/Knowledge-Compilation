@@ -21,6 +21,10 @@ export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.status = status; }
 }
 
+export function usesHomeCursor(section) {
+  return ['following', 'followers', 'activities'].includes(section);
+}
+
 export function createApi(fetcher = globalThis.fetch) {
   async function request(path, { base = BASE, method = 'GET', body, form = false, token } = {}) {
     const controller = new AbortController();
@@ -68,10 +72,10 @@ export function createApi(fetcher = globalThis.fetch) {
       return data;
     },
     async homeList(id, section, position, token) {
-      if (!['following', 'followers', 'activities', 'liked-articles'].includes(section)) {
+      const byCursor = usesHomeCursor(section);
+      if (!byCursor && section !== 'liked-articles') {
         throw new ApiError('不支持的列表类型。');
       }
-      const byCursor = section === 'following' || section === 'followers';
       const query = new URLSearchParams();
       if (byCursor) {
         if (position != null) query.set('cursor', position);

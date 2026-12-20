@@ -1,6 +1,6 @@
 <script setup>
-import { computed, onUnmounted, ref, watch } from 'vue';
-import { api, FollowRelationship } from './api.js';
+import { computed, onUnmounted, reactive, ref, watch } from 'vue';
+import { api, FollowRelationship, usesHomeCursor } from './api.js';
 import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
 
@@ -42,6 +42,8 @@ const listError = ref('');
 let page = 0;
 let cursor = null;
 const seenIds = new Set();
+// 同一用户可能出现在多条关注动态中，共享关系和请求状态。
+const targets = new Map();
 let generation = 0;
 let active = true;
 
@@ -79,20 +81,65 @@ async function changeFollow() {
   }
 }
 
+function prepareActivity(item) {
+  const user = item.targetUser;
+  if (item.actionType !== 7 || item.targetType !== 3 || !user?.id ||
+      String(user.id) !== String(item.targetId)) return { ...item, card: null };
+  const key = String(user.id);
+  if (!targets.has(key)) targets.set(key, reactive({ user, pending: false, error: '' }));
+  return { ...item, card: targets.get(key) };
+}
+
+function targetAction(user) {
+  if (String(user.id) === String(props.viewer?.id)) return '';
+  switch (user.relationship) {
+    case 'NOT_FOLLOWING': return '关注';
+    case 'FOLLOWER': return '回关';
+    case 'FOLLOWING':
+    case 'MUTUAL': return '取消关注';
+    default: return '';
+  }
+}
+
+async function toggleTarget(card) {
+  const { user } = card;
+  if (card.pending || !targetAction(user)) return;
+  const token = props.token;
+  const follow = !['FOLLOWING', 'MUTUAL'].includes(user.relationship);
+  card.pending = true;
+  card.error = '';
+  try {
+    const result = await api.setUserFollow(token, user.id, follow);
+    if (!active || token !== props.token) return;
+    Object.assign(user, result);
+    if (self.value && home.value) {
+      home.value.followingCount = Math.max(0, home.value.followingCount + (follow ? 1 : -1));
+      if (section.value === 'following') resetList();
+    }
+  } catch (error) {
+    if (!active || token !== props.token) return;
+    if (error.status === 401) emit('unauthorized', error.message);
+    else card.error = error.message;
+  } finally {
+    card.pending = false;
+  }
+}
+
 async function loadMore() {
   if (busy.value || !props.token || ['articles', 'collections'].includes(section.value)) return;
   const version = generation;
   busy.value = true;
   listError.value = '';
   try {
-    const data = await api.homeList(id, section.value, people.value ? cursor : page + 1, props.token);
+    const byCursor = usesHomeCursor(section.value);
+    const data = await api.homeList(id, section.value, byCursor ? cursor : page + 1, props.token);
     if (version !== generation) return;
     for (const item of data.items) {
       if (seenIds.has(String(item.id))) continue;
       seenIds.add(String(item.id));
-      items.value.push(item);
+      items.value.push(section.value === 'activities' ? prepareActivity(item) : item);
     }
-    if (people.value) cursor = data.hasMore ? data.nextCursor : null;
+    if (byCursor) cursor = data.hasMore ? data.nextCursor : null;
     else page++;
     more.value = data.hasMore;
   } catch (error) {
@@ -104,6 +151,9 @@ async function loadMore() {
 
 function resetList() {
   generation++;
+  for (const [key, card] of targets) {
+    if (!card.pending) targets.delete(key);
+  }
   items.value = [];
   seenIds.clear();
   cursor = null;
@@ -121,6 +171,7 @@ function formatTime(time) {
 }
 
 watch(() => props.token, () => {
+  targets.clear();
   home.value = null;
   changing.value = false;
   followError.value = '';
@@ -196,7 +247,27 @@ onUnmounted(() => { active = false; generation++; });
             </a>
             <article v-else-if="section === 'activities'" class="activity">
               <p>{{ actions[item.actionType] || '更新了动态' }} · <time>{{ formatTime(item.createdAt) }}</time></p>
-              <a v-if="item.targetType === 3 && item.targetId" :href="profileUrl(item.targetId)">
+              <div v-if="item.card" class="target-card">
+                <a class="person" :href="profileUrl(item.card.user.id)" @click="emit('preview', item.card.user)">
+                  <span class="portrait">{{ Array.from(item.card.user.nickname || '知')[0] }}
+                    <img v-if="validAvatarUrl(item.card.user.avatarUrl)" :src="item.card.user.avatarUrl"
+                         alt="" loading="lazy" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
+                  </span>
+                  <div>
+                    <strong>{{ item.card.user.nickname || '知集用户' }}
+                      <small v-if="item.card.user.isVerified">大V</small>
+                    </strong>
+                    <p v-if="item.card.user.bio">{{ item.card.user.bio }}</p>
+                  </div>
+                </a>
+                <button v-if="targetAction(item.card.user)" class="button"
+                        :class="['FOLLOWING', 'MUTUAL'].includes(item.card.user.relationship) ? 'subtle' : 'primary'"
+                        :disabled="item.card.pending" @click="toggleTarget(item.card)">
+                  {{ item.card.pending ? '处理中…' : targetAction(item.card.user) }}
+                </button>
+                <p v-if="item.card.error" role="alert">{{ item.card.error }}</p>
+              </div>
+              <a v-else-if="item.targetType === 3 && item.targetId" :href="profileUrl(item.targetId)">
                 {{ item.targetTitleSnapshot || '查看用户主页' }} ↗
               </a>
               <strong v-else>{{ item.targetTitleSnapshot }}</strong>
@@ -250,7 +321,7 @@ p { margin: 4px 0 0; font-size: 13px; color: #676b61; white-space: pre-line; }
 .tabs { gap: 32px; border-bottom: 1px solid var(--line); padding: 0 30px; font-size: 15px; }
 .tabs a { padding: 17px 0 15px; border-bottom: 2px solid transparent; }
 .tabs [aria-current] { font-weight: 600; color: var(--accent); border-color: currentColor; }
-.stats a:hover strong, .stats [aria-current] strong, a:hover, .warning, .feedback button, .activity a { color: var(--accent); }
+.stats a:hover strong, .stats [aria-current] strong, a:hover, .warning, .feedback button, .activity > a { color: var(--accent); }
 .return { margin-left: auto; }
 .blank, .feedback { display: flex; justify-content: center; align-items: center; gap: 12px; color: #707368; font-size: 14px; padding: 30px 16px; }
 .blank { min-height: 260px; flex-direction: column; }
@@ -261,7 +332,12 @@ ul { list-style: none; margin: 0; padding: 0 30px; }
 li + li { border-top: 1px solid var(--line); }
 .person, article { padding: 20px 0; }
 article h3 { margin: 6px 0; font-size: 18px; }
-.activity strong, .activity a { display: block; margin-top: 6px; }
+.activity > strong, .activity > a { display: block; margin-top: 6px; }
+.target-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 10px; margin-top: 12px; padding: 16px; background: #faf9f6; border-radius: 12px; }
+.target-card .person { padding: 0; gap: 12px; }
+.target-card .button { padding: 8px 14px; }
+.target-card [role="alert"] { grid-column: 1 / -1; color: var(--accent); }
 .person > span:last-child { color: #8a8d82; }
 @media(max-width: 600px) {
   .profile-page { margin-top: -10px; }
@@ -275,6 +351,9 @@ article h3 { margin: 6px 0; font-size: 18px; }
   .tabs { justify-content: space-between; padding: 0 14px; font-size: 13px; gap: 6px; }
   ul { padding: 0 16px; }
   .person { gap: 12px; }
+  .target-card { padding: 12px; }
+  .target-card .portrait { width: 38px; height: 38px; }
+  .target-card .button { font-size: 12px; padding: 7px 9px; }
   .warning { padding: 0 18px 12px; }
 }
 </style>
