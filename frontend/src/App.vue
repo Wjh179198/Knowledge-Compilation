@@ -1,6 +1,7 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import AccountSettings from './AccountSettings.vue';
+import ArticleEditor from './ArticleEditor.vue';
 import SiteSearch from './SiteSearch.vue';
 import UserHome from './UserHome.vue';
 import { profileUrl, readProfile } from './profileRoute.js';
@@ -21,9 +22,15 @@ const sending = ref(false);
 const showPassword = ref(false);
 const user = ref(null);
 const profilePage = ref(readProfile(window.location.hash));
+const writing = ref(window.location.hash === '#/write');
+const editorOwner = ref(null);
+watch(() => user.value?.id, id => {
+  if (id) editorOwner.value = id;
+});
 const preview = ref(null);
 const restoring = ref(true);
 function syncProfile() {
+  writing.value = window.location.hash === '#/write';
   profilePage.value = readProfile(window.location.hash);
   if (accountMenu.value) accountMenu.value.open = false;
   window.scrollTo(0, 0);
@@ -183,8 +190,9 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
   <div class="site-shell">
     <header class="site-header">
       <a href="/" class="brand" aria-label="知集首页"><span class="brand-mark">知</span><span>知集<span class="brand-caption">KNOWLEDGE COMPILATION</span></span></a>
-      <nav aria-label="主导航"><a :class="{ 'nav-current': !profilePage }" href="/" :aria-current="!profilePage ? 'page' : undefined">首页</a></nav>
+      <nav aria-label="主导航"><a :class="{ 'nav-current': !profilePage && !writing }" href="/" :aria-current="!profilePage && !writing ? 'page' : undefined">首页</a></nav>
       <div class="account-actions">
+        <a v-if="!writing" class="write-link" href="#/write">写文章</a>
         <details v-if="user" ref="accountMenu" class="account-menu">
           <summary class="button subtle">
             <img v-if="user.avatarUrl" class="user-avatar" :src="user.avatarUrl" alt="" width="32" height="32" referrerpolicy="no-referrer" />
@@ -203,7 +211,15 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
     </header>
 
     <main class="home-content">
-      <UserHome v-if="profilePage" :key="profilePage.id" :route="profilePage"
+      <template v-if="writing">
+        <section v-if="!user?.id" class="empty-state">
+          <h1>{{ restoring ? '正在读取账号…' : '登录后即可写文章' }}</h1>
+          <button v-if="!restoring" class="button primary" @click="openAuth">登录 / 注册</button>
+        </section>
+        <ArticleEditor v-if="editorOwner" v-show="user?.id" :key="editorOwner"
+                       :token="token" @unauthorized="clearSession" />
+      </template>
+      <UserHome v-else-if="profilePage" :key="profilePage.id" :route="profilePage"
                 :token="token" :viewer="user" :preview="preview" :restoring="restoring"
                 @preview="preview = $event" @request-login="openAuth"
                 @edit="openSettings('profile')" @unauthorized="clearSession" />

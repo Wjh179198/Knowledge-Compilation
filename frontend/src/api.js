@@ -62,7 +62,26 @@ export function createApi(fetcher = globalThis.fetch) {
       throw new ApiError('暂时无法连接服务，请稍后重试。');
     } finally { clearTimeout(timeout); }
   }
+  async function uploadImage(token, file, label = '图片') {
+    const body = new FormData();
+    body.append('file', file);
+    const result = await request('/upload', { base: COMMON_BASE, method: 'POST', body, token });
+    const url = [result.data, result.msg].find(validAvatarUrl);
+    if (!url) throw new ApiError(`上传接口未返回有效的${label}地址。`);
+    return url;
+  }
   return {
+    uploadImage,
+    uploadAvatar: (token, file) => uploadImage(token, file, '头像'),
+    async publishArticle(token, body) {
+      const { data } = await request('/publish', {
+        base: '/knowledge/compilation/article', method: 'POST', body, token,
+      });
+      if (typeof data?.id !== 'string' || !/^[1-9]\d*$/.test(data.id)) {
+        throw new ApiError('未收到有效文章 ID，请确认发布结果后再重试。');
+      }
+      return data;
+    },
     async userHome(id, token) {
       const { data } = await request(`/${encodeURIComponent(id)}/home`, { token });
       if (String(data?.id) !== String(id) || typeof data.nickname !== 'string' ||
@@ -133,14 +152,6 @@ export function createApi(fetcher = globalThis.fetch) {
     async updateProfile(token, userId, profile) {
       const body = { ...profile, userId: String(userId) };
       return readUser(await request('/me/profile', { method: 'PUT', token, body }));
-    },
-    async uploadAvatar(token, file) {
-      const body = new FormData();
-      body.append('file', file);
-      const result = await request('/upload', { base: COMMON_BASE, method: 'POST', body, token });
-      const url = [result.data, result.msg].find(validAvatarUrl);
-      if (!url) throw new ApiError('上传接口未返回有效的头像地址。');
-      return url;
     },
     changePassword: (token, body) => request('/me/password', { method: 'PUT', token, body }),
     logout: token => request('/logout', { method: 'POST', token }),
