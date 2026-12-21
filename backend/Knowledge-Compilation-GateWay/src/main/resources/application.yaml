@@ -20,6 +20,10 @@ spring:
       default-filters:
         - name: TokenValidate
       routes:
+        - id: knowledge-compilation-article
+          uri: ${knowledge-compilation-gateway.cloud.gateway.article-uri:lb://Knowledge-Compilation-Article}
+          predicates:
+            - Path=${knowledge-compilation-gateway.cloud.gateway.article-path:/knowledge/compilation/article/**}
         - id: knowledge-compilation-user
           uri: ${knowledge-compilation-gateway.cloud.gateway.user-uri}
           predicates:

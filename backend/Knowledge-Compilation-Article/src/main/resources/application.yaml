@@ -1,0 +1,53 @@
+spring:
+  # 默认激活 dev 环境，运行配置未显式指定 profile 时兜底（可用 --spring.profiles.active=xxx 覆盖）
+  profiles:
+    active: dev
+  datasource:
+    username: ${knowledge-compilation-article.datasource.username}
+    password: ${knowledge-compilation-article.datasource.password}
+    url: jdbc:mysql://${knowledge-compilation-article.datasource.host}:${knowledge-compilation-article.datasource.port}/${knowledge-compilation-article.datasource.database}?useSSL=false&connectTimeout=10000&serverTimezone=Asia/Shanghai
+    driver-class-name: ${knowledge-compilation-article.datasource.driver-class-name}
+  redis:
+    host: ${knowledge-compilation-article.redis.host}
+    port: ${knowledge-compilation-article.redis.port}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${knowledge-compilation-article.cloud.nacos.discovery.server-addr}
+  application:
+    name: Knowledge-Compilation-Article
+  elasticsearch:
+    host: ${knowledge-compilation-article.elasticsearch.host}
+    port: ${knowledge-compilation-article.elasticsearch.port}
+    scheme: ${knowledge-compilation-article.elasticsearch.scheme}
+  kafka:
+    bootstrap-servers: ${knowledge-compilation-article.kafka.bootstrap-servers}
+    listener:
+      ack-mode: manual_immediate
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: ${knowledge-compilation-article.kafka.consumer.auto-offset-reset:earliest}
+      enable-auto-commit: ${knowledge-compilation-article.kafka.consumer.enable-auto-commit:false}
+    producer:
+      key-serializer: ${knowledge-compilation-article.kafka.producer.key-serializer}
+      value-serializer: ${knowledge-compilation-article.kafka.producer.value-serializer}
+      acks: ${knowledge-compilation-article.kafka.producer.acks}
+  threadpool:
+    coreSize: ${knowledge-compilation-article.threadpool.coreSize}
+    maxSize: ${knowledge-compilation-article.threadpool.maxSize}
+    keepAliveTime: ${knowledge-compilation-article.threadpool.keepAliveTime}
+
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml,classpath*:/com/wjh/knowledge/compilation/mapper/**/*.xml
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-value: 1 #逻辑删除值
+      logic-not-delete-value: 0 #逻辑未删除值
+
+server:
+  port: 8083
+
+

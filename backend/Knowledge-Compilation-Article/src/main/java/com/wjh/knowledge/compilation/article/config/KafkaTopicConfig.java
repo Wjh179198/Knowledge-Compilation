@@ -1,0 +1,21 @@
+package com.wjh.knowledge.compilation.article.config;
+
+import com.wjh.knowledge.compilation.article.constant.KafkaConstant;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class KafkaTopicConfig {
+
+    /**
+     * 创建文章发布主题
+     * @return NewTopic
+     */
+    @Bean
+    public NewTopic articlePublishTopic() {
+        return new NewTopic(KafkaConstant.ARTICLE_PUBLISH_TOPIC_NAME,
+                KafkaConstant.ARTICLE_PUBLISH_TOPIC_PARTITION_NUM,
+                KafkaConstant.ARTICLE_PUBLISH_TOPIC_REPLICA_NUM);
+    }
+}

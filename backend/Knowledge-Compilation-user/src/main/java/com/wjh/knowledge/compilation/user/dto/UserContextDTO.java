@@ -17,4 +17,7 @@ public class UserContextDTO implements Serializable {
 
     /** 头像地址 */
     private String avatarUrl;
+
+    /** 登录时是否为大 V，旧会话可能为空。 */
+    private Boolean isVerified;
 }

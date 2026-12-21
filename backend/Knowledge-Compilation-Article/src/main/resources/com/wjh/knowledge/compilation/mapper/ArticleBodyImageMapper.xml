@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wjh.knowledge.compilation.article.mapper.ArticleBodyImageMapper">
+    <insert id="batchInsert">
+        INSERT INTO article_body_image (article_id, after_line, sort_order, image_path)
+        VALUES
+        <foreach collection="articleBodyImageList" item="articleBodyImage" separator=",">
+            (#{articleBodyImage.articleId}, #{articleBodyImage.afterLine}, #{articleBodyImage.sortOrder}, #{articleBodyImage.imagePath})
+        </foreach>
+    </insert>
+</mapper>

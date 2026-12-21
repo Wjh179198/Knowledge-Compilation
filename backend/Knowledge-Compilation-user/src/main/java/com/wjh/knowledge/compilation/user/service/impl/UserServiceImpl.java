@@ -131,9 +131,8 @@ public class UserServiceImpl implements UserService {
         userAccount.setUpdatedAt(LocalDateTime.now());
         userAccountMapper.updateById(userAccount);
         log.info("用户修改个人信息成功: {}", updateProfileRequestDTO.getUserId());
-        UserStats userStats = userStatsMapper.selectOne(new QueryWrapper<UserStats>().eq("user_id", userAccount.getId()));
         // 发送用户更新消息
-        UserToElasticsearchVO userToElasticsearchVO = getUserToElasticsearchVO(userAccount, userStats);
+        UserToElasticsearchVO userToElasticsearchVO = getUserToElasticsearchVO(userAccount);
         kafkaTemplate.send(KafkaConstant.USER_UPDATE_TOPIC_NAME, JSON.toJSONString(userToElasticsearchVO));
         // 构建返回对象
         return new CurrentUserVO(userAccount.getId().toString(), userAccount.getNickname(), userAccount.getAvatarUrl(), userAccount.getBio(), Integer.valueOf(1).equals(userAccount.getIsVerified()));
@@ -664,7 +663,7 @@ public class UserServiceImpl implements UserService {
         return "NOT_FOLLOWING";
     }
 
-    private static UserToElasticsearchVO getUserToElasticsearchVO(UserAccount userAccount, UserStats userStats) {
+    private static UserToElasticsearchVO getUserToElasticsearchVO(UserAccount userAccount) {
         UserToElasticsearchVO userToElasticsearchVO = new UserToElasticsearchVO();
         userToElasticsearchVO.setId(userAccount.getId().toString());
         userToElasticsearchVO.setPhone(userAccount.getPhone());
@@ -672,7 +671,6 @@ public class UserServiceImpl implements UserService {
         userToElasticsearchVO.setNickname(userAccount.getNickname());
         userToElasticsearchVO.setAvatarUrl(userAccount.getAvatarUrl());
         userToElasticsearchVO.setAccountStatus(userAccount.getAccountStatus().toString());
-        userToElasticsearchVO.setArticleCount(userStats.getArticleCount());
         return userToElasticsearchVO;
     }
 

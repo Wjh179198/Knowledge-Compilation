@@ -1,0 +1,54 @@
+package com.wjh.knowledge.compilation.user.controller;
+
+import com.wjh.knowledge.compilation.user.dto.ArticleAudiencePage;
+import com.wjh.knowledge.compilation.user.entity.UserAccount;
+import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
+import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
+import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+/** 仅供 Article 服务通过服务发现调用，不经过公开网关。 */
+@RestController
+@RequiredArgsConstructor
+public class ArticleAudienceController {
+    private static final int PAGE_SIZE = 500;
+    private final UserAccountMapper accounts;
+    private final UserFollowMapper follows;
+    private final UserStatsMapper stats;
+
+    @PostMapping("/internal/users/{authorId}/article-count/increment")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void incrementArticleCount(@PathVariable("authorId") long authorId) {
+        if (stats.incrementArticleCount(authorId) != 1) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "作者统计记录不存在");
+        }
+    }
+
+    @GetMapping("/internal/users/{authorId}/article-audience")
+    public ArticleAudiencePage getAudience(@PathVariable("authorId") long authorId,
+                                           @RequestParam("cursor") long cursor) {
+        UserAccount author = accounts.selectById(authorId);
+        if (author == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "文章作者不存在");
+        }
+        List<ArticleAudiencePage.Follower> rows = follows.articleAudience(authorId, cursor, PAGE_SIZE + 1);
+        ArticleAudiencePage page = new ArticleAudiencePage();
+        page.setVerified(Integer.valueOf(1).equals(author.getIsVerified()));
+        if (rows.size() > PAGE_SIZE) {
+            page.setNextCursor(rows.get(PAGE_SIZE - 1).getId());
+            rows = rows.subList(0, PAGE_SIZE);
+        }
+        page.setFollowers(rows);
+        return page;
+    }
+}

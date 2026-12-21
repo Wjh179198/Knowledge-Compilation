@@ -48,6 +48,8 @@ public class UserListenerService {
     @KafkaListener(topics = KafkaConstant.USER_UPDATE_TOPIC_NAME, groupId = KafkaConstant.USER_UPDATE_TOPIC_GROUP_NAME)
     public void listenUserUpdate(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
         UserToElasticsearchVO userAccount = readUser(record);
+        // 旧版资料更新消息可能带有过时的文章数，序列化时忽略该字段。
+        userAccount.setArticleCount(null);
         UpdateRequest updateRequest = new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, "_doc", userAccount.getId());
         updateRequest.doc(JSON.toJSONString(userAccount, INDEX_JSON_CONFIG), XContentType.JSON);
         restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);

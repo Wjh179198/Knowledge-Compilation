@@ -7,6 +7,9 @@ import org.apache.ibatis.annotations.Update;
 
 public interface UserStatsMapper extends BaseMapper<UserStats> {
 
+    @Update("UPDATE user_stats SET article_count = article_count + 1 WHERE user_id = #{authorId}")
+    int incrementArticleCount(@Param("authorId") long authorId);
+
     @Update("UPDATE user_stats SET following_count = following_count + #{delta} WHERE user_id = #{userId}")
     int changeFollowingCount(@Param("userId") long userId, @Param("delta") int delta);
 

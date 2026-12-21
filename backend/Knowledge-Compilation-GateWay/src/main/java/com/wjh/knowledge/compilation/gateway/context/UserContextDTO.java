@@ -15,6 +15,16 @@ public class UserContextDTO implements Serializable {
     /** 头像地址 */
     private String avatarUrl;
 
+    private Boolean isVerified;
+
+    public Boolean getIsVerified() {
+        return isVerified;
+    }
+
+    public void setIsVerified(Boolean isVerified) {
+        this.isVerified = isVerified;
+    }
+
     public Long getId() {
         return id;
     }

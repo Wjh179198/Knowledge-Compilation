@@ -72,6 +72,7 @@ public class PasswordLoginStrategy implements LoginStrategy {
         try {
             UserContextDTO userContextDTO = new UserContextDTO();
             BeanUtils.copyProperties(userAccount, userContextDTO);
+            userContextDTO.setIsVerified(Integer.valueOf(1).equals(userAccount.getIsVerified()));
             stringRedisTemplate.opsForValue().set(RedisKeyConstant.USER_LOGIN_TOKEN_KEY + token, JSON.toJSONString(userContextDTO), RedisKeyConstant.USER_LOGIN_TOKEN_EXPIRE, TimeUnit.MINUTES);
         } catch (Exception e) {
             log.error("用户登录, 生成token失败", e);
