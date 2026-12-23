@@ -66,6 +66,17 @@ public class ArticleController {
         }
     }
 
+    @PostMapping("/list")
+    public Result<ArticleSearchVO> listArticles(@RequestParam Integer page, @RequestParam Integer size) {
+        try {
+            return Result.success(articleService.listArticles(page, size), "获取文章列表成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (RuntimeException e) {
+            return Result.error("获取文章列表失败，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
     @PostMapping("/search")
     public Result<ArticleSearchVO> searchArticles(@RequestParam String keyword, @RequestParam Integer page, @RequestParam Integer size) {
         if (UserContext.getUserContext() == null) {

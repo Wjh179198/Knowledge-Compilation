@@ -28,6 +28,7 @@ import org.elasticsearch.common.lucene.search.function.CombineFunction;
 import org.elasticsearch.common.lucene.search.function.FieldValueFactorFunction;
 import org.elasticsearch.common.lucene.search.function.FunctionScoreQuery;
 import org.elasticsearch.index.query.QueryBuilders;
+import org.elasticsearch.index.query.QueryBuilder;
 import org.elasticsearch.index.query.functionscore.FunctionScoreQueryBuilder;
 import org.elasticsearch.index.query.functionscore.ScoreFunctionBuilders;
 import org.elasticsearch.search.SearchHit;
@@ -144,22 +145,30 @@ public class ArticleServiceImpl implements ArticleService {
     public ArticleSearchVO searchArticles(String keyword, Integer page, Integer size) {
         keyword = trim(keyword);
         if (keyword.isEmpty() || keyword.length() > 64) {
-            log.warn("用户搜索关键字为空或者长度超过64, user: {}", UserContext.getUserContext().getId());
             throw new IllegalArgumentException("搜索关键字为空或者长度超过64");
         }
+        return queryArticles(QueryBuilders.matchQuery("title", keyword), page, size);
+    }
+
+    @Override
+    public ArticleSearchVO listArticles(Integer page, Integer size) {
+        return queryArticles(QueryBuilders.matchAllQuery(), page, size);
+    }
+
+    private ArticleSearchVO queryArticles(QueryBuilder match, Integer page, Integer size) {
         if (page == null || page < 1) {
             throw new IllegalArgumentException("页码不能为空或者小于1");
         }
         if (size == null || size < 1 || size > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("页大小不能为空或者小于1，或者大于" + MAX_PAGE_SIZE);
         }
-        int offset = (page - 1) * size;
+        long offset = (long) (page - 1) * size;
         if (offset >= MAX_SEARCH_RESULT) {
             return ArticleSearchVO.builder().items(Collections.emptyList()).hasMore(false).build();
         }
-        int fetchSize = Math.min(size + 1, MAX_SEARCH_RESULT - offset);
+        int fetchSize = Math.min(size + 1, MAX_SEARCH_RESULT - (int) offset);
 
-        SearchSourceBuilder sourceBuilder = articleSearchSource(keyword).from(offset).size(fetchSize);
+        SearchSourceBuilder sourceBuilder = articleSearchSource(match).from((int) offset).size(fetchSize);
         try {
             SearchResponse response = restHighLevelClient.search(new SearchRequest(new String[]{ElasticsearchConstant.ARTICLE_INDEX_NAME}, sourceBuilder), RequestOptions.DEFAULT);
             List<ArticleToElasticsearchVO> articleList = extract(response);
@@ -174,15 +183,14 @@ public class ArticleServiceImpl implements ArticleService {
         }
     }
 
-    static SearchSourceBuilder articleSearchSource(String keyword) {
+    static SearchSourceBuilder articleSearchSource(QueryBuilder match) {
         FunctionScoreQueryBuilder.FilterFunctionBuilder[] functions = {
                 engagementScore("likeCount", LIKE_SCORE_WEIGHT),
                 engagementScore("favoriteCount", FAVORITE_SCORE_WEIGHT),
                 engagementScore("commentCount", COMMENT_SCORE_WEIGHT)
         };
-        // 只对标题命中的文章加分，限制高互动量对文本相关性的影响。
-        FunctionScoreQueryBuilder query = QueryBuilders.functionScoreQuery(
-                        QueryBuilders.matchQuery("title", keyword), functions)
+        // 首页与搜索共用互动加分，首页所有文章的基础分相同。
+        FunctionScoreQueryBuilder query = QueryBuilders.functionScoreQuery(match, functions)
                 .scoreMode(FunctionScoreQuery.ScoreMode.SUM)
                 .boostMode(CombineFunction.SUM)
                 .maxBoost(MAX_ENGAGEMENT_BOOST);

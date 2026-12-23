@@ -13,4 +13,6 @@ public interface ArticleService {
     List<ArticleVO> getArticleIdsByUserId(String userId, int size, Long beforeId, boolean recent);
 
     ArticleSearchVO searchArticles(String keyword, Integer page, Integer size);
+
+    ArticleSearchVO listArticles(Integer page, Integer size);
 }

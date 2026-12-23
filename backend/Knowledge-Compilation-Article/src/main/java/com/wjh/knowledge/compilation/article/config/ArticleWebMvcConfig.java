@@ -18,6 +18,7 @@ public class ArticleWebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new ArticleLoginInterceptor(objectMapper))
-                .addPathPatterns("/knowledge/compilation/article/**");
+                .addPathPatterns("/knowledge/compilation/article/**")
+                .excludePathPatterns("/knowledge/compilation/article/list");
     }
 }
