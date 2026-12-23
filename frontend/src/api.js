@@ -1,6 +1,7 @@
 import { validAvatarUrl } from './validation.js';
 
 const BASE = '/knowledge/compilation/user';
+const ARTICLE_BASE = '/knowledge/compilation/article';
 const COMMON_BASE = '/knowledge/compilation/common';
 
 export const FollowRelationship = Object.freeze({
@@ -70,12 +71,25 @@ export function createApi(fetcher = globalThis.fetch) {
     if (!url) throw new ApiError(`上传接口未返回有效的${label}地址。`);
     return url;
   }
+  async function articlePage(path, params, token) {
+    const query = new URLSearchParams(params);
+    const { data } = await request(`${path}?${query}`, { base: ARTICLE_BASE, method: 'POST', token });
+    const validId = id => typeof id === 'string' && /^[1-9]\d*$/.test(id);
+    if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
+        data.items.some(item => !validId(item?.id) || !validId(item.authorId) ||
+          typeof item.title !== 'string' || !item.title.trim() ||
+          typeof item.publishedAt !== 'string' || !Number.isFinite(Date.parse(item.publishedAt)) ||
+          [item.summary, item.articlePrefix, item.authorNickname].some(v => v != null && typeof v !== 'string'))) {
+      throw new ApiError('服务未返回有效的文章搜索结果。');
+    }
+    return data;
+  }
   return {
     uploadImage,
     uploadAvatar: (token, file) => uploadImage(token, file, '头像'),
     async publishArticle(token, body) {
       const { data } = await request('/publish', {
-        base: '/knowledge/compilation/article', method: 'POST', body, token,
+        base: ARTICLE_BASE, method: 'POST', body, token,
       });
       if (typeof data?.id !== 'string' || !/^[1-9]\d*$/.test(data.id)) {
         throw new ApiError('未收到有效文章 ID，请确认发布结果后再重试。');
@@ -114,7 +128,13 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return data;
     },
+    listArticles: (page, size, token) => articlePage('/list', { page, size }, token),
+    async searchArticles(keyword, page, size, token) {
+      if (!token) throw new ApiError('请先登录', 401);
+      return articlePage('/search', { keyword, page, size }, token);
+    },
     async searchUsers(keyword, page, size, token) {
+      if (!token) throw new ApiError('请先登录', 401);
       const query = new URLSearchParams({ keyword, page, size });
       const { data } = await request(`/search?${query}`, { method: 'POST', token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean') {
