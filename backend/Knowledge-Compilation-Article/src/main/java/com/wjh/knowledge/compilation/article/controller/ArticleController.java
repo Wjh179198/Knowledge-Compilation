@@ -4,6 +4,7 @@ import com.wjh.knowledge.compilation.article.context.UserContext;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
+import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -20,6 +21,11 @@ public class ArticleController {
     @Autowired
     private ArticleService articleService;
 
+    /**
+     * 发表文章
+     * @param articlePublishDTO 文章发布信息
+     * @return 文章ID
+     */
     @PostMapping({"", "/publish"})
     public Result<Map<String, String>> publishArticle (@RequestBody ArticlePublishDTO articlePublishDTO) {
         if (UserContext.getUserContext() == null) {
@@ -36,6 +42,14 @@ public class ArticleController {
         return Result.success(Collections.singletonMap("id", articleId), "发表成功");
     }
 
+    /**
+     * 根据用户ID获取文章ID列表
+      * @param userId 用户ID
+      * @param size 每页大小
+      * @param beforeId 前一篇文章ID
+      * @param recent 是否获取最近的文章
+     * @return 文章ID列表
+     */
     @GetMapping("/{userId}/articleIds")
     public Result<List<ArticleVO>> getArticleIdsByUserId(@PathVariable("userId") String userId,
             @RequestParam(value = "size", defaultValue = "20") int size,
@@ -49,6 +63,23 @@ public class ArticleController {
             return Result.success(articles, "获取成功");
         } catch (Exception e) {
             return Result.error(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @PostMapping("/search")
+    public Result<ArticleSearchVO> searchArticles(@RequestParam String keyword, @RequestParam Integer page, @RequestParam Integer size) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleSearchVO articleSearchVO = articleService.searchArticles(keyword, page, size);
+            return Result.success(articleSearchVO, "搜索成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }
 }
