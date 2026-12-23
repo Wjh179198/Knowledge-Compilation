@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Collections;
 import java.util.List;
 
 /** 仅供 Article 服务通过服务发现调用，不经过公开网关。 */
@@ -25,6 +26,15 @@ public class ArticleAudienceController {
     private final UserAccountMapper accounts;
     private final UserFollowMapper follows;
     private final UserStatsMapper stats;
+
+    @GetMapping("/internal/users/{authorId}/article-count")
+    public Long getArticleCount(@PathVariable("authorId") long authorId) {
+        Long count = stats.getArticleCount(authorId);
+        if (count == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "作者统计记录不存在");
+        }
+        return count;
+    }
 
     @PostMapping("/internal/users/{authorId}/article-count/increment")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -41,9 +51,13 @@ public class ArticleAudienceController {
         if (author == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "文章作者不存在");
         }
-        List<ArticleAudiencePage.Follower> rows = follows.articleAudience(authorId, cursor, PAGE_SIZE + 1);
         ArticleAudiencePage page = new ArticleAudiencePage();
         page.setVerified(Integer.valueOf(1).equals(author.getIsVerified()));
+        if (page.getVerified()) {
+            page.setFollowers(Collections.emptyList());
+            return page;
+        }
+        List<ArticleAudiencePage.Follower> rows = follows.articleAudience(authorId, cursor, PAGE_SIZE + 1);
         if (rows.size() > PAGE_SIZE) {
             page.setNextCursor(rows.get(PAGE_SIZE - 1).getId());
             rows = rows.subList(0, PAGE_SIZE);

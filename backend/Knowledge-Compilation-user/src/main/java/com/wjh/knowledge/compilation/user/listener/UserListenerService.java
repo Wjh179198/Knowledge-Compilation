@@ -73,7 +73,7 @@ public class UserListenerService {
 
     private UserFollowVO readUserFollow(ConsumerRecord<String, String> record) {
         UserFollowVO event = JSON.parseObject(record.value(), UserFollowVO.class);
-        if (event == null || event.getEventId() == null || event.getEventId() <= 0
+        if (event == null
                 || (!"1".equals(event.getType()) && !"0".equals(event.getType()))
                 || event.getFollowerId() == null || event.getFolloweeId() == null) {
             throw new IllegalArgumentException("无效的关注同步消息");

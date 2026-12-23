@@ -11,6 +11,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.Test;
 import org.mockito.InOrder;
 import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.ReturnType;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.support.Acknowledgment;
@@ -36,8 +37,8 @@ public class ArticleListenerServiceTest {
     private final byte[] member = "42".getBytes(StandardCharsets.UTF_8);
 
     private void prepare() {
-        when(mapper.lockPublication(42)).thenReturn(Article.builder().id(42L).authorId(7L).status(0).build());
-        when(mapper.markProcessed(42)).thenReturn(1);
+        when(mapper.selectById(42L)).thenReturn(Article.builder().id(42L).authorId(7L).build());
+        when(users.getArticleCount(7L)).thenReturn(9L);
         when(redis.executePipelined(any(RedisCallback.class))).thenAnswer(call -> {
             RedisCallback<?> callback = call.getArgument(0);
             callback.doInRedis(connection);
@@ -45,10 +46,9 @@ public class ArticleListenerServiceTest {
         });
     }
 
-    private ArticleAudiencePage.Follower follower(long id, boolean mutual) {
+    private ArticleAudiencePage.Follower follower(long id) {
         ArticleAudiencePage.Follower row = new ArticleAudiencePage.Follower();
         row.setId(id);
-        row.setMutual(mutual);
         return row;
     }
 
@@ -64,57 +64,86 @@ public class ArticleListenerServiceTest {
         return ("user:follow:article:" + follower).getBytes(StandardCharsets.UTF_8);
     }
 
+    private void verifyDelivery(long follower, int deliveries) {
+        verify(connection, times(deliveries)).eval(argThat(script ->
+                new String(script, StandardCharsets.UTF_8).contains("ZREMRANGEBYRANK")),
+                eq(ReturnType.INTEGER), eq(1), eq(key(follower)), eq("1000".getBytes(StandardCharsets.UTF_8)), eq(member));
+    }
+
     @Test
-    public void missingAndProcessedArticlesSkipAllSideEffects() throws IOException {
-        when(mapper.lockPublication(42)).thenReturn(null, Article.builder().status(1).build());
+    public void missingArticleSkipsAllSideEffects() throws IOException {
         listener.listenArticlePublish(record, ack);
-        listener.listenArticlePublish(record, ack);
-        verify(mapper, times(2)).lockPublication(42);
-        verifyNoMoreInteractions(mapper);
+        verify(mapper).selectById(42L);
         verifyZeroInteractions(users, redis, index);
-        verify(ack, times(2)).acknowledge();
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    public void replayReadsCurrentCountWithoutIncrementing() throws IOException {
+        prepare();
+        when(users.getAudience(7, 0)).thenReturn(page(true, null));
+        when(users.getArticleCount(7L)).thenReturn(9L, 9L, 10L);
+        for (int i = 0; i < 3; i++) {
+            listener.listenArticlePublish(record, ack);
+        }
+        verify(index, times(2)).updateAuthorArticleCount("7", 9L);
+        verify(index).updateAuthorArticleCount("7", 10L);
+        verify(users, never()).incrementArticleCount(anyLong());
+        verify(ack, times(3)).acknowledge();
     }
 
     @Test
     public void normalAuthorPushesToAllFollowersAndAcknowledgesLast() throws IOException {
         prepare();
-        when(users.getAudience(7, 0)).thenReturn(page(false, null, follower(2, false), follower(3, true)));
+        when(users.getAudience(7, 0)).thenReturn(page(false, null, follower(2), follower(3)));
         listener.listenArticlePublish(record, ack);
-        verify(connection).zAdd(key(2), 1000d, member);
-        verify(connection).zAdd(key(3), 1000d, member);
+        verifyDelivery(2, 1);
+        verifyDelivery(3, 1);
         verifyNoMoreInteractions(connection);
         InOrder order = inOrder(mapper, index, ack);
         order.verify(index).indexArticle(any(ArticleToElasticsearchVO.class));
-        order.verify(index).incrementAuthorArticleCount("7");
+        order.verify(index).updateAuthorArticleCount("7", 9L);
         verify(users, never()).incrementArticleCount(anyLong());
-        order.verify(mapper).markProcessed(42);
         order.verify(ack).acknowledge();
     }
 
     @Test
-    public void verifiedAuthorRetractsOnlyMutualFollowersAcrossPagesOnUserIndexFailure() throws IOException {
+    public void verifiedAuthorSkipsFanoutButStillIndexesAndAcknowledges() throws IOException {
         prepare();
-        when(users.getAudience(7, 0)).thenReturn(page(true, 3L, follower(2, false), follower(3, true)));
-        when(users.getAudience(7, 3)).thenReturn(page(true, null, follower(5, true)));
-        doThrow(new IOException("ES unavailable")).when(index).incrementAuthorArticleCount("7");
+        when(users.getAudience(7, 0)).thenReturn(page(true, 3L, follower(2), follower(3)));
+        listener.listenArticlePublish(record, ack);
+        verify(users).getAudience(7, 0);
+        verify(users).getArticleCount(7L);
+        verifyNoMoreInteractions(users);
+        verifyZeroInteractions(redis, connection);
+        verify(index).indexArticle(any());
+        verify(index).updateAuthorArticleCount("7", 9L);
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    public void normalAuthorKeepsAllPagesOnUserIndexFailure() throws IOException {
+        prepare();
+        when(users.getAudience(7, 0)).thenReturn(page(false, 3L, follower(2), follower(3)));
+        when(users.getAudience(7, 3)).thenReturn(page(false, null, follower(5)));
+        doThrow(new IOException("ES unavailable")).when(index).updateAuthorArticleCount("7", 9L);
         expectFailure();
-        for (long id : new long[]{3, 5}) {
-            verify(connection).zAdd(key(id), 1000d, member);
-            verify(connection).zRem(key(id), member);
+        for (long id : new long[]{2, 3, 5}) {
+            verifyDelivery(id, 1);
         }
         verifyNoMoreInteractions(connection);
     }
 
     @Test
-    public void articleIndexFailureRetractsAndAllowsRetry() throws IOException {
+    public void articleIndexFailureAllowsRetryWithoutRollback() throws IOException {
         prepare();
-        when(users.getAudience(7, 0)).thenReturn(page(false, null, follower(2, false)));
+        when(users.getAudience(7, 0)).thenReturn(page(false, null, follower(2)));
         doThrow(new IOException("ES unavailable")).doNothing().when(index).indexArticle(any());
         expectFailure();
-        verify(connection).zRem(key(2), member);
         listener.listenArticlePublish(record, ack);
-        verify(connection, times(2)).zAdd(key(2), 1000d, member);
-        verify(mapper).markProcessed(42);
+        verifyDelivery(2, 2);
+        verifyNoMoreInteractions(connection);
+        verify(index).updateAuthorArticleCount("7", 9L);
         verify(ack).acknowledge();
     }
 
@@ -124,7 +153,6 @@ public class ArticleListenerServiceTest {
             fail("expected failure");
         } catch (IOException expected) {
             verify(ack, never()).acknowledge();
-            verify(mapper, never()).markProcessed(42);
         }
     }
 }

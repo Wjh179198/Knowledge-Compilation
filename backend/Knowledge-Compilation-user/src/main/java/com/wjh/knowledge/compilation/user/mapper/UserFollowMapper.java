@@ -10,11 +10,9 @@ import java.util.List;
 
 public interface UserFollowMapper extends BaseMapper<UserFollow> {
 
-    @Select("SELECT f.follower_id AS id, (r.id IS NOT NULL) AS mutual " +
-            "FROM user_follow f LEFT JOIN user_follow r " +
-            "ON r.follower_id = f.followee_id AND r.followee_id = f.follower_id " +
-            "WHERE f.followee_id = #{authorId} AND f.follower_id > #{cursor} " +
-            "ORDER BY f.follower_id LIMIT #{size}")
+    @Select("SELECT follower_id AS id FROM user_follow " +
+            "WHERE followee_id = #{authorId} AND follower_id > #{cursor} " +
+            "ORDER BY follower_id LIMIT #{size}")
     List<ArticleAudiencePage.Follower> articleAudience(@Param("authorId") long authorId,
                                                       @Param("cursor") long cursor, @Param("size") int size);
 }

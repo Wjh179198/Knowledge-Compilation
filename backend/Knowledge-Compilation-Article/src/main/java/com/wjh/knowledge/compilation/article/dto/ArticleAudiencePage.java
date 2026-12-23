@@ -13,6 +13,5 @@ public class ArticleAudiencePage {
     @Data
     public static class Follower {
         private Long id;
-        private Boolean mutual;
     }
 }

@@ -16,13 +16,9 @@ public class UserFollowVO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private Long eventId;
-
     private String followerId;
 
     private String followeeId;
 
     private String type; // 0 表示取消关注，1 表示关注
-
-    private LocalDateTime followTime; // 关注时间
 }

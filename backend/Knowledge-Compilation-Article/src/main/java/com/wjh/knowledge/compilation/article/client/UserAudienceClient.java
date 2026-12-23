@@ -13,6 +13,9 @@ public interface UserAudienceClient {
     @GetMapping("/internal/users/{authorId}/article-audience")
     ArticleAudiencePage getAudience(@PathVariable("authorId") long authorId, @RequestParam("cursor") long cursor);
 
+    @GetMapping("/internal/users/{authorId}/article-count")
+    Long getArticleCount(@PathVariable("authorId") long authorId);
+
     @PostMapping("/internal/users/{authorId}/article-count/increment")
     void incrementArticleCount(@PathVariable("authorId") long authorId);
 }

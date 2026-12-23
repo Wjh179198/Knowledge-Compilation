@@ -1,6 +1,7 @@
 package com.wjh.knowledge.compilation.article.service.impl;
 
 import com.alibaba.fastjson.JSON;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.wjh.knowledge.compilation.article.client.UserAudienceClient;
 import com.wjh.knowledge.compilation.article.constant.KafkaConstant;
 import com.wjh.knowledge.compilation.article.context.UserContext;
@@ -14,6 +15,7 @@ import com.wjh.knowledge.compilation.article.mapper.ArticleContentMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
+import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,7 +66,6 @@ public class ArticleServiceImpl implements ArticleService {
                 .title(trim(articlePublishDTO.getTitle()))
                 .summary(trim(articlePublishDTO.getSummary()))
                 .coverImagePath(articlePublishDTO.getCoverImagePath())
-                .status(0)
                 .publishedAt(publishedAt.toLocalDateTime()).build();
         articleMapper.insert(article);
         Long articleId = article.getId();
@@ -94,6 +95,19 @@ public class ArticleServiceImpl implements ArticleService {
         users.incrementArticleCount(article.getAuthorId());
         events.publishEvent(message);
         return String.valueOf(articleId);
+    }
+
+    @Override
+    public List<ArticleVO> getArticleIdsByUserId(String userId, int size, Long beforeId, boolean recent) {
+        QueryWrapper<Article> query = new QueryWrapper<Article>()
+                .select("id", "published_at").eq("author_id", Long.valueOf(userId));
+        if (recent) {
+            query.orderByDesc("published_at", "id");
+        } else {
+            query.lt(beforeId != null, "id", beforeId).orderByDesc("id");
+        }
+        List<Article> articleList = articleMapper.selectList(query.last("LIMIT " + size));
+        return articleList.stream().map(article -> ArticleVO.builder().articleId(String.valueOf(article.getId())).publishTime(article.getPublishedAt()).build()).collect(Collectors.toList());
     }
 
     // 提交后再发送，避免消费者读取不到新文章。相同作者的消息进入同一分区。

@@ -35,9 +35,6 @@ public class Article implements Serializable {
     @TableField("cover_image_path")
     private String coverImagePath;
 
-    /** 0 处理中，1 已完成发布消息消费。 */
-    private Integer status;
-
     @TableField("published_at")
     private LocalDateTime publishedAt;
 }

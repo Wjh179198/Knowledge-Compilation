@@ -42,6 +42,7 @@ CREATE TABLE article (
     author_id      BIGINT UNSIGNED NOT NULL COMMENT '文章作者用户ID',
     title          VARCHAR(200) NOT NULL COMMENT '文章标题',
     summary        VARCHAR(500) DEFAULT NULL COMMENT '文章摘要，未填写时可从正文生成',
+    cover_image_path VARCHAR(512) DEFAULT NULL COMMENT '封面图片路径，无封面时为空',
     published_at   DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '文章发布时间',
     PRIMARY KEY (id),
     KEY idx_article_published (published_at DESC, id DESC),
@@ -50,12 +51,20 @@ CREATE TABLE article (
 
 CREATE TABLE article_content (
     article_id      BIGINT UNSIGNED NOT NULL COMMENT '文章ID',
-    body            LONGTEXT NOT NULL COMMENT '文章正文',
-    content_format  TINYINT UNSIGNED NOT NULL DEFAULT 1 COMMENT '正文格式：1 Markdown，2 HTML，3纯文本',
+    body            LONGTEXT NOT NULL COMMENT '纯文本正文，换行统一为LF',
     PRIMARY KEY (article_id),
-    CONSTRAINT ck_article_content_format CHECK (content_format IN (1, 2, 3)),
     CONSTRAINT fk_article_content_article FOREIGN KEY (article_id) REFERENCES article (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='文章正文表';
+
+CREATE TABLE article_body_image (
+    article_id  BIGINT UNSIGNED NOT NULL COMMENT '文章ID',
+    after_line  INT UNSIGNED NOT NULL COMMENT '按换行符分行，0表示文首，N表示第N行之后',
+    sort_order  INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '同一位置的图片按此值升序展示',
+    image_path  VARCHAR(512) NOT NULL COMMENT '正文图片路径',
+    PRIMARY KEY (article_id, after_line, sort_order),
+    CONSTRAINT ck_body_image_path CHECK (CHAR_LENGTH(TRIM(image_path)) > 0),
+    CONSTRAINT fk_body_image_article FOREIGN KEY (article_id) REFERENCES article (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='文章正文图片表，每次插图一条记录';
 
 CREATE TABLE article_stats (
     article_id       BIGINT UNSIGNED NOT NULL COMMENT '文章ID',
@@ -208,11 +217,11 @@ CREATE TABLE outbox_event (
 -- Feed projection rules (Redis, not additional MySQL tables):
 -- 1. Every published article goes into the global article ZSet and its author's article ZSet.
 -- 2. If author.is_verified = 0, also ZADD to every current follower's inbox ZSet.
--- 3. If author.is_verified = 1, do not fan out. When reading a follower's feed, merge the
+-- 3. If author.is_verified = 1, skip fan-out for all followers. When reading a follower's feed, merge the
 --    inbox ZSet with followed V authors' article ZSets, then deduplicate by article ID.
--- 4. When following a normal author, backfill recent articles into the new follower's inbox.
---    After unfollowing, remove that author's articles or filter them against the current follow
---    relationship at read time. The current relationship in MySQL is authoritative.
+-- 4. Backfill all articles of newly followed normal authors in batches. On every inbox write,
+--    keep only the newest 1000 articles by publication time across all authors.
+--    On unfollow, remove all articles of that author, including verified authors.
 -- 5. Favorites are stored in a private per-user ZSet and must never be exposed through a public feed.
 -- 6. On article deletion, remove it from Redis and Elasticsearch. A reader must still verify
 --    returned IDs against MySQL, because asynchronous projection cleanup may lag.

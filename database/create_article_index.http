@@ -1,0 +1,27 @@
+PUT /knowledge_compilation_articles
+{
+  "mappings": {
+    "properties": {
+      "id": { "type": "keyword" },
+      "authorId": { "type": "keyword" },
+      "authorNickname": {
+        "type": "text",
+        "fields": {
+          "keyword": { "type": "keyword" }
+        }
+      },
+      "title": { "type": "text" },
+      "summary": { "type": "text" },
+      "articlePrefix": { "type": "text" },
+      "publishedAt": { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
+      "coverImagePath": {
+        "type": "keyword",
+        "index": false,
+        "doc_values": false
+      },
+      "likeCount": { "type": "long" },
+      "commentCount": { "type": "long" },
+      "favoriteCount": { "type": "long" }
+    }
+  }
+}

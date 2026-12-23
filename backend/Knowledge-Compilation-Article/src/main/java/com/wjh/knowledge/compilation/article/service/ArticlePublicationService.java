@@ -7,11 +7,10 @@ import com.wjh.knowledge.compilation.article.entity.Article;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.connection.ReturnType;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,19 +18,22 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ArticlePublicationService {
+
+    // 与关注回填保持一致，每个收件箱只保留发布时间最新的 1000 篇。
+    private static final byte[] ADD_TO_INBOX = (
+            "redis.call('ZADD', KEYS[1], ARGV[1], ARGV[2]); " +
+            "return redis.call('ZREMRANGEBYRANK', KEYS[1], 0, -1001)").getBytes(StandardCharsets.UTF_8);
     private final ArticleMapper mapper;
     private final UserAudienceClient users;
     private final StringRedisTemplate redis;
     private final ArticleSearchIndex searchIndex;
 
-    @Transactional(rollbackFor = Exception.class)
     public void process(ArticleToElasticsearchVO message, long timestamp) throws IOException {
-        Article article = mapper.lockPublication(Long.parseLong(message.getId()));
-        if (article == null || Integer.valueOf(1).equals(article.getStatus())) {
+        Article article = mapper.selectById(Long.parseLong(message.getId()));
+        if (article == null) {
             return;
         }
         long authorId = article.getAuthorId();
@@ -40,47 +42,31 @@ public class ArticlePublicationService {
         }
         long score = message.getPublishedAt() == null ? timestamp : Instant.parse(message.getPublishedAt()).toEpochMilli();
         byte[] member = article.getId().toString().getBytes(StandardCharsets.UTF_8);
-        List<List<Long>> deliveries = new ArrayList<>();
-        try {
-            push(authorId, member, score, deliveries);
-            searchIndex.indexArticle(message);
-            searchIndex.incrementAuthorArticleCount(message.getAuthorId());
-            if (mapper.markProcessed(article.getId()) != 1) {
-                throw new IllegalStateException("文章消费状态更新失败 articleId=" + article.getId());
-            }
-        } catch (IOException | RuntimeException failure) {
-            // 在释放文章行锁前按实际投递名单撤回，防止删掉并发重试的推送。
-            for (List<Long> recipients : deliveries) {
-                try {
-                    updateInboxes(recipients, member, null);
-                } catch (RuntimeException cleanupError) {
-                    log.error("撤回文章推送失败 articleId={}", article.getId(), cleanupError);
-                    failure.addSuppressed(cleanupError);
-                }
-            }
-            throw failure;
+        push(authorId, member, score);
+        searchIndex.indexArticle(message);
+        Long count = users.getArticleCount(authorId);
+        if (count == null || count < 0) {
+            throw new IllegalStateException("作者文章数无效 authorId=" + authorId);
         }
+        searchIndex.updateAuthorArticleCount(message.getAuthorId(), count);
     }
 
-    private void push(long authorId, byte[] member, long score, List<List<Long>> deliveries) {
+    private void push(long authorId, byte[] member, long score) {
         long cursor = 0;
-        Boolean verified = null;
         while (true) {
             ArticleAudiencePage page = users.getAudience(authorId, cursor);
             if (page == null || page.getVerified() == null || page.getFollowers() == null) {
                 throw new IllegalStateException("用户服务未返回完整的粉丝信息");
             }
-            // 消费线程没有请求上下文。一次推送使用第一页返回的作者认证状态。
-            if (verified == null) verified = page.getVerified();
+            if (page.getVerified()) return;
             List<Long> recipients = new ArrayList<>();
             for (ArticleAudiencePage.Follower follower : page.getFollowers()) {
-                if (follower.getId() == null || follower.getMutual() == null) {
+                if (follower == null || follower.getId() == null) {
                     throw new IllegalStateException("粉丝关系数据不完整");
                 }
-                if (!verified || follower.getMutual()) recipients.add(follower.getId());
+                recipients.add(follower.getId());
             }
             if (!recipients.isEmpty()) {
-                deliveries.add(recipients);
                 updateInboxes(recipients, member, score);
             }
             if (page.getNextCursor() == null) return;
@@ -89,15 +75,12 @@ public class ArticlePublicationService {
         }
     }
 
-    private void updateInboxes(List<Long> recipients, byte[] member, Long score) {
+    private void updateInboxes(List<Long> recipients, byte[] member, long score) {
+        byte[] timestamp = Long.toString(score).getBytes(StandardCharsets.UTF_8);
         redis.executePipelined((RedisCallback<Object>) connection -> {
             for (Long recipient : recipients) {
                 byte[] key = (RedisKeyConstant.USER_FOLLOW_ARTICLE_KEY + recipient).getBytes(StandardCharsets.UTF_8);
-                if (score == null) {
-                    connection.zRem(key, member);
-                } else {
-                    connection.zAdd(key, score, member);
-                }
+                connection.eval(ADD_TO_INBOX, ReturnType.INTEGER, 1, key, timestamp, member);
             }
             return null;
         });

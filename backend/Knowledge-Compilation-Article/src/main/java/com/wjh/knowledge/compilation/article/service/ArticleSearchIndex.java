@@ -10,12 +10,9 @@ import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
 import org.elasticsearch.common.xcontent.XContentType;
 import org.elasticsearch.rest.RestStatus;
-import org.elasticsearch.script.Script;
-import org.elasticsearch.script.ScriptType;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.Collections;
 
 @Component
 public class ArticleSearchIndex {
@@ -25,16 +22,9 @@ public class ArticleSearchIndex {
         this.restHighLevelClient = restHighLevelClient;
     }
 
-    public void incrementAuthorArticleCount(String authorId) throws IOException {
-        Script script = new Script(ScriptType.INLINE, "painless",
-                "def old = ctx._source.article_count; " +
-                "long count = 0L; " +
-                "if (old instanceof Number) { count = ((Number) old).longValue(); } " +
-                "else if (old != null) { count = Long.parseLong(old.toString()); } " +
-                "ctx._source.article_count = count + 1L;",
-                Collections.emptyMap());
+    public void updateAuthorArticleCount(String authorId, long count) throws IOException {
         restHighLevelClient.update(new UpdateRequest(ElasticsearchConstant.USER_INDEX_NAME, "_doc", authorId)
-                .script(script).retryOnConflict(3), RequestOptions.DEFAULT);
+                .doc("article_count", count).retryOnConflict(3), RequestOptions.DEFAULT);
     }
 
     public void indexArticle(ArticleToElasticsearchVO article) throws IOException {

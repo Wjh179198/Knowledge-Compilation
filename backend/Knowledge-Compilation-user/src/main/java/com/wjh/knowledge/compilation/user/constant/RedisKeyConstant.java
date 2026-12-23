@@ -1,6 +1,7 @@
 package com.wjh.knowledge.compilation.user.constant;
 
 public class RedisKeyConstant {
+    public static final String USER_FOLLOW_ARTICLE_KEY = "user:follow:article:";
 
     public static final String USER_CODE_KEY = "user:code:"; // 用户验证码
 
