@@ -40,7 +40,7 @@ public class TokenValidateGatewayFilterFactory
     public static final String USER_CONTEXT_HEADER = "X-User-Context";
 
     private static final String TOKEN_KEY_PREFIX = "user:login:token:";
-    private static final String USER_SEARCH_PATH = "/knowledge/compilation/user/search";
+    private static final String ARTICLE_LIST_PATH = "/knowledge/compilation/article/list";
 
     private static final Pattern BEARER = Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)",
             Pattern.CASE_INSENSITIVE);
@@ -104,7 +104,7 @@ public class TokenValidateGatewayFilterFactory
             return false;
         }
         String path = request.getURI().getRawPath();
-        if (USER_SEARCH_PATH.equals(path)) {
+        if (ARTICLE_LIST_PATH.equals(path)) {
             return !request.getHeaders().containsKey(HttpHeaders.AUTHORIZATION);
         }
         return whitelist.contains(path);

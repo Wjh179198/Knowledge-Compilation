@@ -105,15 +105,13 @@ public class UserController {
      * @param keyword 关键字
      * @param page 页码
      * @param size 每页大小
-     * @param authorization 登录凭证
      * @return 搜索结果
      */
     @PostMapping("/search")
     public Result<UserSearchVO> searchUsers(@RequestParam String keyword, @RequestParam Integer page,
-                                            @RequestParam Integer size,
-                                            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        if (authorization != null && UserContext.getUserContext() == null) {
-            return Result.error("搜索请求缺少登录上下文，请通过网关访问", HttpStatus.UNAUTHORIZED.value());
+                                            @RequestParam Integer size) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
         }
         try {
             return Result.success(userService.searchUser(keyword, page, size), "搜索成功");
