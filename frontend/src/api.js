@@ -129,6 +129,17 @@ export function createApi(fetcher = globalThis.fetch) {
       return data;
     },
     listArticles: (page, size, token) => articlePage('/list', { page, size }, token),
+    async followingFeed(token, cursor = null) {
+      if (!token) throw new ApiError('请先登录', 401);
+      const params = { size: 20 };
+      if (cursor != null) params.cursor = cursor;
+      const data = await articlePage('/feed', params, token);
+      if (data.hasMore && (typeof data.nextCursor !== 'string' ||
+          !data.nextCursor.trim() || data.nextCursor === cursor)) {
+        throw new ApiError('关注列表游标无效，请重试。');
+      }
+      return data;
+    },
     async searchArticles(keyword, page, size, token) {
       if (!token) throw new ApiError('请先登录', 401);
       return articlePage('/search', { keyword, page, size }, token);
