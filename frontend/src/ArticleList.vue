@@ -2,7 +2,6 @@
 import { highlightText } from './searchHighlight.js';
 import { validAvatarUrl } from './validation.js';
 import { profileUrl } from './profileRoute.js';
-import { articleUrl } from './article.js';
 
 defineProps({
   articles: { type: Array, required: true },
@@ -16,13 +15,11 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
     <li v-for="article in articles" :key="article.id">
       <article class="search-article">
         <div class="article-info">
-          <h2><a class="article-link" :href="articleUrl(article.id)">
             <component
               :is="part.highlighted ? 'mark' : 'span'"
               v-for="(part, index) in highlightText(article.title, keyword)"
               :key="index"
             >{{ part.text }}</component>
-          </a></h2>
           <p v-if="article.summary?.trim() || article.articlePrefix" class="article-summary">
             <component
               :is="part.highlighted ? 'mark' : 'span'"
@@ -67,7 +64,6 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 }
 
 .search-article {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -105,9 +101,6 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
   font-size: 13px;
 }
 
-.article-link::after { content: ''; position: absolute; inset: 0; }
-.article-link:hover { color: var(--accent); }
-.article-meta a { position: relative; z-index: 1; color: var(--accent); }
 .article-meta a:hover { text-decoration: underline; }
 
 .article-cover {
