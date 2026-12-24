@@ -188,7 +188,7 @@ function selectType(event, nextType) {
 }
 
 function syncLocation() {
-  if (window.location.hash === '#/following') return;
+  if (window.location.hash.startsWith('#/')) return;
   const location = readLocation();
   showSearch(location.keyword, location.type);
 }

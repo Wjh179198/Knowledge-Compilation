@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import AccountSettings from './AccountSettings.vue';
 import ArticleEditor from './ArticleEditor.vue';
+import ArticleDetail from './ArticleDetail.vue';
+import { readArticleId } from './article.js';
 import FollowingFeed from './FollowingFeed.vue';
 import SiteSearch from './SiteSearch.vue';
 import UserHome from './UserHome.vue';
@@ -25,7 +27,8 @@ const user = ref(null);
 const profilePage = ref(readProfile(window.location.hash));
 const writing = ref(window.location.hash === '#/write');
 const following = ref(window.location.hash === '#/following');
-const homeActive = computed(() => !profilePage.value && !writing.value && !following.value);
+const articleId = ref(readArticleId(window.location.hash));
+const homeActive = computed(() => !profilePage.value && !writing.value && !following.value && !articleId.value);
 const editorOwner = ref(null);
 watch(() => user.value?.id, id => {
   if (id) editorOwner.value = id;
@@ -33,6 +36,7 @@ watch(() => user.value?.id, id => {
 const preview = ref(null);
 const restoring = ref(true);
 function syncProfile() {
+  articleId.value = readArticleId(window.location.hash);
   writing.value = window.location.hash === '#/write';
   following.value = window.location.hash === '#/following';
   profilePage.value = readProfile(window.location.hash);
@@ -226,6 +230,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
         <ArticleEditor v-if="editorOwner" v-show="user?.id" :key="editorOwner"
                        :token="token" @unauthorized="clearSession" />
       </template>
+      <ArticleDetail v-else-if="articleId" :key="articleId" :id="articleId" />
       <UserHome v-else-if="profilePage" :key="profilePage.id" :route="profilePage"
                 :token="token" :viewer="user" :preview="preview" :restoring="restoring"
                 @preview="preview = $event" @request-login="openAuth"

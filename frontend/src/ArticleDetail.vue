@@ -1,0 +1,75 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import { api } from './api.js';
+import { articleBlocks } from './article.js';
+import { profileUrl } from './profileRoute.js';
+import { validAvatarUrl } from './validation.js';
+
+const props = defineProps({ id: { type: String, required: true } });
+const article = ref(null);
+const error = ref(null);
+const blocks = computed(() => articleBlocks(article.value.body, article.value.bodyImages));
+const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long', timeStyle: 'short' });
+
+async function load() {
+  error.value = null;
+  try {
+    article.value = await api.articleDetail(props.id);
+  } catch (failure) {
+    error.value = failure;
+  }
+}
+onMounted(load);
+</script>
+
+<template>
+  <section v-if="error" class="empty-state">
+    <h1 role="alert">{{ error.message }}</h1>
+    <a v-if="error.status === 404" class="button primary" href="/">返回首页</a>
+    <button v-else type="button" class="button primary" @click="load">重新加载</button>
+  </section>
+  <p v-else-if="!article" role="status">正在加载文章…</p>
+  <article v-else class="reader">
+    <header>
+      <h1>{{ article.title }}</h1>
+      <div class="byline">
+        <a :href="profileUrl(article.authorId)">
+          <img v-if="validAvatarUrl(article.authorAvatarUrl)" :src="article.authorAvatarUrl"
+               alt="" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
+          {{ article.authorNickname || '知集用户' }}
+        </a>
+        <time :datetime="article.publishedAt">{{ dateFormat.format(new Date(article.publishedAt)) }}</time>
+        <span>{{ article.viewCount }} 阅读</span>
+      </div>
+      <p v-if="article.summary" class="summary">{{ article.summary }}</p>
+    </header>
+    <img v-if="validAvatarUrl(article.coverImagePath)" class="cover" :src="article.coverImagePath"
+         alt="" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
+    <div class="body">
+      <template v-for="(block, index) in blocks" :key="index">
+        <p v-if="block.text !== undefined">{{ block.text }}</p>
+        <img v-else-if="validAvatarUrl(block.imagePath)" :src="block.imagePath" alt="正文插图"
+             loading="lazy" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
+      </template>
+    </div>
+    <div class="counts">
+      <span>{{ article.likeCount }} 赞</span>
+      <span>{{ article.favoriteCount }} 收藏</span>
+      <span>{{ article.commentCount }} 评论</span>
+    </div>
+  </article>
+</template>
+
+<style scoped>
+.reader { max-width: 780px; margin: 0 auto; overflow-wrap: anywhere; }
+h1 { line-height: 1.4; margin-bottom: 20px; }
+.byline, .counts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 14px; color: var(--muted); }
+.byline a { display: inline-flex; align-items: center; gap: 10px; color: var(--accent); font-weight: 600; }
+.byline img { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
+.summary { margin: 28px 0; padding: 4px 18px; border-left: 3px solid var(--accent); color: #626359; line-height: 1.85; }
+.body { margin-top: 32px; font-size: clamp(16px, 2vw, 18px); line-height: 1.95; }
+.body p { margin: 0; min-height: 1.95em; white-space: pre-wrap; }
+.cover, .body img { max-width: 100%; height: auto; border-radius: 10px; }
+.cover:not([hidden]), .body img:not([hidden]) { display: block; margin: 24px auto; }
+.counts { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); }
+</style>

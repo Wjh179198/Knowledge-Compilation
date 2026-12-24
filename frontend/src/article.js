@@ -1,3 +1,26 @@
+export function articleUrl(id) {
+  return '#/article/' + encodeURIComponent(id);
+}
+
+export function readArticleId(hash) {
+  return /^#\/article\/([1-9]\d{0,18})$/.exec(hash)?.[1] ?? null;
+}
+
+export function articleBlocks(body, images) {
+  const lines = body.replace(/\r\n?/g, '\n').split('\n');
+  const blocks = [];
+  let start = 0;
+  const sorted = [...images].sort((a, b) => a.afterLine - b.afterLine || a.sortOrder - b.sortOrder);
+  for (const { afterLine, imagePath } of sorted) {
+    if (!Number.isInteger(afterLine) || afterLine < 0 || afterLine > lines.length) continue;
+    if (afterLine > start) blocks.push({ text: lines.slice(start, afterLine).join('\n') });
+    blocks.push({ imagePath });
+    start = afterLine;
+  }
+  if (start < lines.length) blocks.push({ text: lines.slice(start).join('\n') });
+  return blocks;
+}
+
 export function orderedImages(images, lineCount) {
   const counts = new Map();
   return images.map(image => {

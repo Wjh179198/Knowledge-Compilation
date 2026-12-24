@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api } from './api.js';
-import { orderedImages, submitArticle } from './article.js';
+import { articleUrl, orderedImages, submitArticle } from './article.js';
 
 const props = defineProps({ token: String });
 const emit = defineEmits(['unauthorized']);
@@ -104,6 +104,7 @@ function restart() {
     <h1>文章已发布</h1>
     <p>{{ draft.title }}</p>
     <div class="actions"><a class="button subtle" href="/">返回首页</a>
+      <a class="button subtle" :href="articleUrl(published.id)">查看文章</a>
       <button class="button primary" @click="restart">再写一篇</button></div>
   </section>
   <section v-else class="writer" aria-label="文章编辑器">

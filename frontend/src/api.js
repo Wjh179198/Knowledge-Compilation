@@ -23,7 +23,7 @@ export class ApiError extends Error {
 }
 
 export function usesHomeCursor(section) {
-  return ['following', 'followers', 'activities'].includes(section);
+  return ['articles', 'following', 'followers', 'activities'].includes(section);
 }
 
 export function createApi(fetcher = globalThis.fetch) {
@@ -71,21 +71,31 @@ export function createApi(fetcher = globalThis.fetch) {
     if (!url) throw new ApiError(`上传接口未返回有效的${label}地址。`);
     return url;
   }
-  async function articlePage(path, params, token) {
+  async function articlePage(path, params, token, method = 'POST') {
     const query = new URLSearchParams(params);
-    const { data } = await request(`${path}?${query}`, { base: ARTICLE_BASE, method: 'POST', token });
+    const { data } = await request(`${path}?${query}`, { base: ARTICLE_BASE, method, token });
     const validId = id => typeof id === 'string' && /^[1-9]\d*$/.test(id);
     if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
         data.items.some(item => !validId(item?.id) || !validId(item.authorId) ||
           typeof item.title !== 'string' || !item.title.trim() ||
           typeof item.publishedAt !== 'string' || !Number.isFinite(Date.parse(item.publishedAt)) ||
           [item.summary, item.articlePrefix, item.authorNickname].some(v => v != null && typeof v !== 'string'))) {
-      throw new ApiError('服务未返回有效的文章搜索结果。');
+      throw new ApiError(method === 'GET' ? '文章列表数据不完整。' : '服务未返回有效的文章搜索结果。');
     }
     return data;
   }
   return {
     uploadImage,
+    async articleDetail(id) {
+      if (!/^[1-9]\d{0,18}$/.test(id)) throw new ApiError('文章 ID 无效', 400);
+      const { data } = await request('/' + id, { base: ARTICLE_BASE });
+      if (data?.id !== id || typeof data.authorId !== 'string' || !/^[1-9]\d*$/.test(data.authorId) ||
+          typeof data.title !== 'string' || typeof data.body !== 'string' ||
+          !Array.isArray(data.bodyImages) || !Number.isFinite(Date.parse(data.publishedAt))) {
+        throw new ApiError('文章详情不完整，请稍后重试。');
+      }
+      return data;
+    },
     uploadAvatar: (token, file) => uploadImage(token, file, '头像'),
     async publishArticle(token, body) {
       const { data } = await request('/publish', {
@@ -116,6 +126,18 @@ export function createApi(fetcher = globalThis.fetch) {
         query.set('page', position);
       }
       query.set('size', '20');
+      if (section === 'articles') {
+        if (!token) throw new ApiError('请先登录', 401);
+        const data = await articlePage(`/author/${encodeURIComponent(id)}`, query, token, 'GET');
+        if (data.items.some(item => item.authorId !== String(id))) {
+          throw new ApiError('文章作者与当前主页不一致。');
+        }
+        if (data.hasMore && (typeof data.nextCursor !== 'string' || !data.nextCursor.trim() ||
+            data.nextCursor === position)) {
+          throw new ApiError('文章列表游标无效，请重试。');
+        }
+        return data;
+      }
       const { data } = await request(`/${encodeURIComponent(id)}/${section}?${query}`, { token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
           data.items.some(item => !item?.id)) throw new ApiError('列表数据不完整。');

@@ -2,6 +2,8 @@
 import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import { api, FollowRelationship, usesHomeCursor } from './api.js';
 import { profileUrl } from './profileRoute.js';
+import { articleUrl } from './article.js';
+import ArticleList from './ArticleList.vue';
 import { validAvatarUrl } from './validation.js';
 
 const props = defineProps({
@@ -126,7 +128,7 @@ async function toggleTarget(card) {
 }
 
 async function loadMore() {
-  if (busy.value || !props.token || ['articles', 'collections'].includes(section.value)) return;
+  if (busy.value || !props.token || section.value === 'collections') return;
   const version = generation;
   busy.value = true;
   listError.value = '';
@@ -234,7 +236,8 @@ onUnmounted(() => { active = false; generation++; });
           <a v-for="(label, key) in tabs" :key="key" :href="profileUrl(id, key)"
              :aria-current="section === key ? 'page' : undefined">{{ label }}</a>
         </nav>
-        <ul v-if="items.length">
+        <ArticleList v-if="section === 'articles' && items.length" class="profile-articles" :articles="items" />
+        <ul v-else-if="items.length">
           <li v-for="item in items" :key="item.id">
             <a v-if="people" class="person" :href="profileUrl(item.id)" @click="emit('preview', item)">
               <span class="portrait">{{ Array.from(item.nickname || '知')[0] }}
@@ -270,19 +273,21 @@ onUnmounted(() => { active = false; generation++; });
               <a v-else-if="item.targetType === 3 && item.targetId" :href="profileUrl(item.targetId)">
                 {{ item.targetTitleSnapshot || '查看用户主页' }} ↗
               </a>
+              <a v-else-if="item.articleId || (item.targetType === 1 && item.targetId)"
+                 :href="articleUrl(item.articleId || item.targetId)">{{ item.targetTitleSnapshot || '查看文章' }} ↗</a>
               <strong v-else>{{ item.targetTitleSnapshot }}</strong>
               <p v-if="item.contentExcerptSnapshot">{{ item.contentExcerptSnapshot }}</p>
             </article>
             <article v-else>
               <p>{{ item.authorNickname }} · {{ formatTime(item.likedAt) }} 点赞</p>
-              <h3>{{ item.title }}</h3>
+              <h3><a :href="articleUrl(item.articleId || item.id)">{{ item.title }}</a></h3>
               <p v-if="item.summary">{{ item.summary }}</p>
             </article>
           </li>
         </ul>
         <div v-if="listError" class="feedback" role="alert">{{ listError }} <button @click="loadMore">重试</button></div>
         <div v-else-if="busy" class="feedback" role="status">正在加载…</div>
-        <div v-else-if="!items.length" class="blank">
+        <div v-else-if="!items.length && !more" class="blank">
           <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <circle cx="28" cy="28" r="28" fill="#f5f3ec" stroke="none"/>
             <path v-if="section === 'collections'" d="M19 15h18v26l-9-6-9 6z"/>
@@ -318,6 +323,7 @@ p { margin: 4px 0 0; font-size: 13px; color: #676b61; white-space: pre-line; }
 .stats a + a { border-left: 1px solid var(--line); }
 .stats strong { color: #292b26; margin-right: 9px; font-size: 19px; font-variant-numeric: tabular-nums; }
 .panel { margin-top: 22px; }
+.panel .profile-articles { border: 0; border-radius: 0; padding: 0; }
 .tabs { gap: 32px; border-bottom: 1px solid var(--line); padding: 0 30px; font-size: 15px; }
 .tabs a { padding: 17px 0 15px; border-bottom: 2px solid transparent; }
 .tabs [aria-current] { font-weight: 600; color: var(--accent); border-color: currentColor; }
