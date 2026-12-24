@@ -4,16 +4,20 @@ import com.wjh.knowledge.compilation.article.context.UserContext;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
+import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
 import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @RestController
 @RequestMapping("knowledge/compilation/article")
 public class ArticleController {
@@ -91,6 +95,22 @@ public class ArticleController {
             return Result.error(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR.value());
         } catch (Exception e) {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @PostMapping("/feed")
+    public Result<ArticleFeedVO> getArticleFeed(@RequestParam Integer size,
+                                                @RequestParam(required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            return Result.success(articleService.getArticleFeed(size, cursor), "获取关注文章成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error("页大小或游标无效", HttpStatus.BAD_REQUEST.value());
+        } catch (IOException | RuntimeException e) {
+            log.error("获取关注文章失败", e);
+            return Result.error("关注文章暂不可用，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
         }
     }
 }

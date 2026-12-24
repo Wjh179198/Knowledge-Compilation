@@ -24,4 +24,6 @@ public class RedisKeyConstant {
     public static final Integer USER_LOGIN_ERROR_PASSWORD_MAX_COUNT = 5; // 用户登录错误密码次数限制
 
     public static final String USER_FOLLOW_KEY = "user:follow:"; // 用户关注key
+
+    public static final String USER_FOLLOW_VERIFY_KEY = "user:follow:verified:";
 }

@@ -5,21 +5,30 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.wjh.knowledge.compilation.article.client.UserAudienceClient;
 import com.wjh.knowledge.compilation.article.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.article.constant.KafkaConstant;
+import com.wjh.knowledge.compilation.article.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.article.context.UserContext;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.entity.Article;
 import com.wjh.knowledge.compilation.article.entity.ArticleBodyImage;
 import com.wjh.knowledge.compilation.article.entity.ArticleContent;
 import com.wjh.knowledge.compilation.article.entity.ArticleStats;
+import com.wjh.knowledge.compilation.article.enums.ActivityTargetType;
+import com.wjh.knowledge.compilation.article.enums.ActivityTypeEnum;
 import com.wjh.knowledge.compilation.article.mapper.ArticleBodyImageMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleContentMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
 import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
+import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
+import com.wjh.knowledge.compilation.article.vo.FeedCursor;
+import com.wjh.knowledge.compilation.article.vo.client.ActivityEvent;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
+import org.elasticsearch.action.get.MultiGetItemResponse;
+import org.elasticsearch.action.get.MultiGetRequest;
+import org.elasticsearch.action.get.MultiGetResponse;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.client.RequestOptions;
@@ -37,6 +46,8 @@ import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.sort.SortOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,11 +55,11 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -80,6 +91,8 @@ public class ArticleServiceImpl implements ArticleService {
     private UserAudienceClient users;
     @Autowired
     private RestHighLevelClient restHighLevelClient;
+    @Autowired
+    private StringRedisTemplate stringRedisTemplate;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -124,6 +137,15 @@ public class ArticleServiceImpl implements ArticleService {
                 .favoriteCount(0L).build();
         // 本地写入完成后调用用户服务。RPC 失败时回滚文章，不发送发布消息。
         users.incrementArticleCount(article.getAuthorId());
+        users.insertActivity(ActivityEvent.builder()
+                .actorUserId(UserContext.getUserContext().getId())
+                .actionType(ActivityTypeEnum.ARTICLE_PUBLISH.code)
+                .targetType(ActivityTargetType.ARTICLE.code)
+                .targetId(articleId)
+                .targetTitleSnapshot(trim(articlePublishDTO.getTitle()))
+                .visibility(1)
+                .createdAt(LocalDateTime.now())
+                .articleId(articleId).build());
         events.publishEvent(message);
         return String.valueOf(articleId);
     }
@@ -153,6 +175,87 @@ public class ArticleServiceImpl implements ArticleService {
     @Override
     public ArticleSearchVO listArticles(Integer page, Integer size) {
         return queryArticles(QueryBuilders.matchAllQuery(), page, size);
+    }
+
+    @Override
+    public ArticleFeedVO getArticleFeed(Integer size, String cursor) throws IOException {
+        if (size == null || size < 1 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("页大小无效");
+        }
+        FeedCursor before = FeedCursor.parse(cursor);
+        long viewer = UserContext.getUserContext().getId();
+        NavigableSet<FeedCursor> candidates = readInbox(viewer, before);
+        Set<String> cached = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_VERIFY_KEY + viewer);
+        List<Long> verified = cached == null || cached.isEmpty() ? users.verifiedFollowees(viewer)
+                : cached.stream().map(Long::valueOf).collect(Collectors.toList());
+
+        for (Article article : verifiedArticles(verified, before, size + 1)) {
+            candidates.add(FeedCursor.from(article));
+        }
+
+        // 按候选文章分页，ES 缺失文档时不补查，也不影响下一页起点。
+        Set<String> ids = new LinkedHashSet<>();
+        FeedCursor last = null;
+        ArticleFeedVO result = new ArticleFeedVO();
+        result.setHasMore(false);
+        for (FeedCursor key : candidates) {
+            String id = Long.toString(key.getId());
+            if (ids.contains(id)) continue;
+            if (ids.size() == size) {
+                result.setHasMore(true);
+                result.setNextCursor(last.encode());
+                break;
+            }
+            ids.add(id);
+            last = key;
+        }
+        result.setItems(ids.isEmpty() ? Collections.emptyList() : loadFeedDocuments(new ArrayList<>(ids)));
+        return result;
+    }
+
+    private NavigableSet<FeedCursor> readInbox(long viewer, FeedCursor before) {
+        // 收件箱最多 1000 条。包含游标同毫秒的所有成员，再按数字 ID 排序和过滤。
+        double max = before == null ? Double.POSITIVE_INFINITY : before.getTime();
+        Set<ZSetOperations.TypedTuple<String>> rows = stringRedisTemplate.opsForZSet()
+                .reverseRangeByScoreWithScores(RedisKeyConstant.USER_FOLLOW_ARTICLE_KEY + viewer, 0, max);
+        NavigableSet<FeedCursor> inbox = new TreeSet<>();
+        if (rows == null) return inbox;
+        for (ZSetOperations.TypedTuple<String> row : rows) {
+            if (row == null || row.getScore() == null || row.getValue() == null) continue;
+            long id;
+            try {
+                id = Long.parseLong(row.getValue());
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            FeedCursor key = new FeedCursor(row.getScore().longValue(), id);
+            if (before == null || key.compareTo(before) > 0) inbox.add(key);
+        }
+        return inbox;
+    }
+
+    private List<Article> verifiedArticles(List<Long> authors, FeedCursor before, int limit) {
+        if (authors.isEmpty()) return Collections.emptyList();
+        QueryWrapper<Article> query = new QueryWrapper<Article>().select("id", "published_at").in("author_id", authors);
+        if (before != null) {
+            LocalDateTime time = LocalDateTime.ofInstant(Instant.ofEpochMilli(before.getTime()), ZoneId.systemDefault());
+            query.and(q -> q.lt("published_at", time)
+                    .or(same -> same.eq("published_at", time).lt("id", before.getId())));
+        }
+        return articleMapper.selectList(query.orderByDesc("published_at", "id").last("LIMIT " + limit));
+    }
+
+    List<ArticleToElasticsearchVO> loadFeedDocuments(List<String> ids) throws IOException {
+        MultiGetRequest request = new MultiGetRequest();
+        ids.forEach(id -> request.add(ElasticsearchConstant.ARTICLE_INDEX_NAME, id));
+        MultiGetResponse response = restHighLevelClient.mget(request, RequestOptions.DEFAULT);
+        List<ArticleToElasticsearchVO> documents = new ArrayList<>();
+        for (MultiGetItemResponse item : response.getResponses()) {
+            if (item.isFailed()) throw new IOException("读取文章索引失败: " + item.getId());
+            if (!item.getResponse().isExists()) continue;
+            documents.add(JSON.parseObject(item.getResponse().getSourceAsString(), ArticleToElasticsearchVO.class));
+        }
+        return documents;
     }
 
     private ArticleSearchVO queryArticles(QueryBuilder match, Integer page, Integer size) {

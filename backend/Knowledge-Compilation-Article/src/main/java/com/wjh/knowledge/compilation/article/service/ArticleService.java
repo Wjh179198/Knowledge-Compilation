@@ -2,8 +2,10 @@ package com.wjh.knowledge.compilation.article.service;
 
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
+import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 
+import java.io.IOException;
 import java.util.List;
 
 public interface ArticleService {
@@ -15,4 +17,6 @@ public interface ArticleService {
     ArticleSearchVO searchArticles(String keyword, Integer page, Integer size);
 
     ArticleSearchVO listArticles(Integer page, Integer size);
+
+    ArticleFeedVO getArticleFeed(Integer size, String cursor) throws IOException;
 }

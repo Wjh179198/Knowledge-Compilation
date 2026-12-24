@@ -1,18 +1,16 @@
 package com.wjh.knowledge.compilation.user.controller;
 
 import com.wjh.knowledge.compilation.user.dto.ArticleAudiencePage;
+import com.wjh.knowledge.compilation.user.entity.ActivityEvent;
 import com.wjh.knowledge.compilation.user.entity.UserAccount;
+import com.wjh.knowledge.compilation.user.mapper.ActivityEventMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
+import com.wjh.knowledge.compilation.user.result.Result;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Collections;
@@ -22,14 +20,25 @@ import java.util.List;
 @RestController
 @RequiredArgsConstructor
 public class ArticleAudienceController {
+
     private static final int PAGE_SIZE = 500;
-    private final UserAccountMapper accounts;
-    private final UserFollowMapper follows;
-    private final UserStatsMapper stats;
+
+    private final UserAccountMapper userAccountMapper;
+
+    private final UserFollowMapper userFollowMapper;
+
+    private final UserStatsMapper userStatsMapper;
+
+    private final ActivityEventMapper activityEventMapper;
+
+    @GetMapping("/internal/users/{viewerId}/verified-followees")
+    public List<Long> verifiedFollowees(@PathVariable("viewerId") long viewerId) {
+        return userFollowMapper.verifiedFollowees(viewerId);
+    }
 
     @GetMapping("/internal/users/{authorId}/article-count")
     public Long getArticleCount(@PathVariable("authorId") long authorId) {
-        Long count = stats.getArticleCount(authorId);
+        Long count = userStatsMapper.getArticleCount(authorId);
         if (count == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "作者统计记录不存在");
         }
@@ -39,7 +48,7 @@ public class ArticleAudienceController {
     @PostMapping("/internal/users/{authorId}/article-count/increment")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void incrementArticleCount(@PathVariable("authorId") long authorId) {
-        if (stats.incrementArticleCount(authorId) != 1) {
+        if (userStatsMapper.incrementArticleCount(authorId) != 1) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "作者统计记录不存在");
         }
     }
@@ -47,7 +56,7 @@ public class ArticleAudienceController {
     @GetMapping("/internal/users/{authorId}/article-audience")
     public ArticleAudiencePage getAudience(@PathVariable("authorId") long authorId,
                                            @RequestParam("cursor") long cursor) {
-        UserAccount author = accounts.selectById(authorId);
+        UserAccount author = userAccountMapper.selectById(authorId);
         if (author == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "文章作者不存在");
         }
@@ -57,12 +66,18 @@ public class ArticleAudienceController {
             page.setFollowers(Collections.emptyList());
             return page;
         }
-        List<ArticleAudiencePage.Follower> rows = follows.articleAudience(authorId, cursor, PAGE_SIZE + 1);
+        List<ArticleAudiencePage.Follower> rows = userFollowMapper.articleAudience(authorId, cursor, PAGE_SIZE + 1);
         if (rows.size() > PAGE_SIZE) {
             page.setNextCursor(rows.get(PAGE_SIZE - 1).getId());
             rows = rows.subList(0, PAGE_SIZE);
         }
         page.setFollowers(rows);
         return page;
+    }
+
+    @PostMapping("/internal/users/addActivity")
+    public Result<Long> insertActivity (@RequestBody ActivityEvent activityEvent) {
+        activityEventMapper.insert(activityEvent);
+        return Result.success(activityEvent.getId(), "动态添加成功");
     }
 }

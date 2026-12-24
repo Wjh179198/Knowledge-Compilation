@@ -242,8 +242,24 @@ public class UserServiceImpl implements UserService {
             stringRedisTemplate.opsForSet().remove(key, String.valueOf(followeeId));
         }
 
+        boolean verified = isVerified(followeeId);
+        String verifiedKey = RedisKeyConstant.USER_FOLLOW_VERIFY_KEY + followerId;
+        if (verified && following) {
+            // 旧账号首次写入或缓存被清空时，补入此前已关注的大 V。
+            if (Boolean.FALSE.equals(stringRedisTemplate.hasKey(verifiedKey))) {
+                List<Long> ids = userFollowMapper.verifiedFollowees(followerId);
+                if (!ids.isEmpty()) {
+                    stringRedisTemplate.opsForSet().add(verifiedKey, ids.stream().map(String::valueOf).toArray(String[]::new));
+                }
+            } else {
+                stringRedisTemplate.opsForSet().add(verifiedKey, String.valueOf(followeeId));
+            }
+        } else {
+            stringRedisTemplate.opsForSet().remove(verifiedKey, String.valueOf(followeeId));
+        }
+
         // 大 V 文章统一读时拉取；取关仍清理旧策略可能留下的收件箱记录。
-        if (!following || !isVerified(followeeId)) {
+        if (!following || !verified) {
             syncInbox(followerId, followeeId, following);
         }
     }

@@ -10,6 +10,10 @@ import java.util.List;
 
 public interface UserFollowMapper extends BaseMapper<UserFollow> {
 
+    @Select("SELECT f.followee_id FROM user_follow f JOIN user_account a ON a.id = f.followee_id " +
+            "WHERE f.follower_id = #{viewerId} AND a.account_status = 1 AND a.is_verified = 1")
+    List<Long> verifiedFollowees(@Param("viewerId") long viewerId);
+
     @Select("SELECT follower_id AS id FROM user_follow " +
             "WHERE followee_id = #{authorId} AND follower_id > #{cursor} " +
             "ORDER BY follower_id LIMIT #{size}")
