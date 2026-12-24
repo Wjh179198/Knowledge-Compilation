@@ -3,12 +3,17 @@ package com.wjh.knowledge.compilation.article.client;
 import com.wjh.knowledge.compilation.article.dto.ArticleAudiencePage;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.vo.client.ActivityEvent;
+import com.wjh.knowledge.compilation.article.vo.client.UserAccountVO;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
+import java.util.Map;
 
 @FeignClient(name = "Knowledge-Compilation-User")
 public interface UserAudienceClient {
+
+    @GetMapping("/internal/users/{authorId}/article-author")
+    Map<String, String> articleAuthor(@PathVariable("authorId") long authorId);
 
     @GetMapping("/internal/users/{viewerId}/verified-followees")
     List<Long> verifiedFollowees(@PathVariable("viewerId") long viewerId);
@@ -24,4 +29,7 @@ public interface UserAudienceClient {
 
     @PostMapping("/internal/users/addActivity")
     Result<Long> insertActivity (@RequestBody ActivityEvent activityEvent);
+
+    @GetMapping("/internal/users/{userId}/info")
+    Result<UserAccountVO> getUserInfo(@PathVariable("userId") Long userId);
 }

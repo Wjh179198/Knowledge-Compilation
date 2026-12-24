@@ -18,12 +18,15 @@ import com.wjh.knowledge.compilation.article.mapper.ArticleBodyImageMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleContentMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
+import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
 import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
 import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
+import com.wjh.knowledge.compilation.article.vo.ArticleDetailVO;
 import com.wjh.knowledge.compilation.article.vo.FeedCursor;
 import com.wjh.knowledge.compilation.article.vo.client.ActivityEvent;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
+import com.wjh.knowledge.compilation.article.vo.client.UserAccountVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
 import org.elasticsearch.action.get.MultiGetItemResponse;
@@ -44,6 +47,7 @@ import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.sort.SortOrder;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -60,6 +64,8 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -93,6 +99,8 @@ public class ArticleServiceImpl implements ArticleService {
     private RestHighLevelClient restHighLevelClient;
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+    @Autowired
+    private ThreadPoolExecutor threadPoolExecutor;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -151,6 +159,60 @@ public class ArticleServiceImpl implements ArticleService {
     }
 
     @Override
+    public ArticleDetailVO getArticleDetail(long id) {
+        ArticleDetailVO articleDetailVO = new ArticleDetailVO();
+        CompletableFuture<Void> articleFuture = CompletableFuture.runAsync(() -> {
+            Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", id));
+            if (article != null) {
+                articleDetailVO.setId(String.valueOf(article.getId()));
+                articleDetailVO.setAuthorId(String.valueOf(article.getAuthorId()));
+                articleDetailVO.setTitle(article.getTitle());
+                articleDetailVO.setSummary(article.getSummary());
+                articleDetailVO.setPublishedAt(article.getPublishedAt().toString());
+                articleDetailVO.setCoverImagePath(article.getCoverImagePath());
+                Result<UserAccountVO> result = users.getUserInfo(article.getAuthorId());
+                if (result.getCode().equals(200) && result.getData() != null) {
+                    articleDetailVO.setAuthorNickname(result.getData().getNickname());
+                    articleDetailVO.setAuthorAvatarUrl(result.getData().getAvatarUrl());
+                }
+            }
+        }, threadPoolExecutor);
+        CompletableFuture<Void> articleStatsFuture = CompletableFuture.runAsync(() -> {
+            ArticleStats articleStats = articleStatsMapper.selectOne(new QueryWrapper<ArticleStats>().eq("article_id", id));
+            if (articleStats != null) {
+                articleDetailVO.setViewCount(articleStats.getViewCount());
+                articleDetailVO.setLikeCount(articleStats.getLikeCount());
+                articleDetailVO.setFavoriteCount(articleStats.getFavoriteCount());
+                articleDetailVO.setCommentCount(articleStats.getCommentCount());
+            }
+        }, threadPoolExecutor);
+        CompletableFuture<Void> articleBodyFuture = CompletableFuture.runAsync(() -> {
+            List<ArticleBodyImage> articleBodyImages = articleBodyImageMapper.selectList(new QueryWrapper<ArticleBodyImage>().eq("article_id", id));
+            if (articleBodyImages != null && !articleBodyImages.isEmpty()) {
+                articleDetailVO.setBodyImages(new ArrayList<>());
+                articleBodyImages.sort((bodyImage1, bodyImage2) -> {
+                    if (!Objects.equals(bodyImage1.getAfterLine(), bodyImage2.getAfterLine())) {
+                        return bodyImage1.getAfterLine() - bodyImage2.getAfterLine();
+                    }
+                    return bodyImage1.getSortOrder() - bodyImage2.getSortOrder();
+                });
+                for (ArticleBodyImage articleBodyImage : articleBodyImages) {
+                    articleDetailVO.getBodyImages().add(ArticleDetailVO.BodyImage.builder()
+                            .imagePath(articleBodyImage.getImagePath())
+                            .afterLine(articleBodyImage.getAfterLine())
+                            .sortOrder(articleBodyImage.getSortOrder()).build());
+                }
+            } else {
+                articleDetailVO.setBodyImages(Collections.emptyList());
+            }
+            ArticleContent articleContent = articleContentMapper.selectOne(new QueryWrapper<ArticleContent>().eq("article_id", id));
+            articleDetailVO.setBody(articleContent.getBody());
+        }, threadPoolExecutor);
+        CompletableFuture.allOf(articleFuture, articleStatsFuture, articleBodyFuture).join();
+        return articleDetailVO;
+    }
+
+    @Override
     public List<ArticleVO> getArticleIdsByUserId(String userId, int size, Long beforeId, boolean recent) {
         QueryWrapper<Article> query = new QueryWrapper<Article>()
                 .select("id", "published_at").eq("author_id", Long.valueOf(userId));
@@ -184,12 +246,20 @@ public class ArticleServiceImpl implements ArticleService {
         }
         FeedCursor before = FeedCursor.parse(cursor);
         long viewer = UserContext.getUserContext().getId();
-        NavigableSet<FeedCursor> candidates = readInbox(viewer, before);
-        Set<String> cached = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_VERIFY_KEY + viewer);
-        List<Long> verified = cached == null || cached.isEmpty() ? users.verifiedFollowees(viewer)
-                : cached.stream().map(Long::valueOf).collect(Collectors.toList());
+        CompletableFuture<NavigableSet<FeedCursor>> inboxFuture = CompletableFuture.supplyAsync(
+                () -> readInbox(viewer, before), threadPoolExecutor);
+        CompletableFuture<List<Article>> verifiedFuture = CompletableFuture.supplyAsync(() -> {
+            Set<String> cached = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_VERIFY_KEY + viewer);
+            List<Long> verified = null;
+            if (cached != null) {
+                verified = cached.stream().map(Long::valueOf).collect(Collectors.toList());
+            }
+            return verifiedArticles(verified, before, size + 1);
+        }, threadPoolExecutor);
 
-        for (Article article : verifiedArticles(verified, before, size + 1)) {
+        CompletableFuture.allOf(inboxFuture, verifiedFuture).join();
+        NavigableSet<FeedCursor> candidates = inboxFuture.join();
+        for (Article article : verifiedFuture.join()) {
             candidates.add(FeedCursor.from(article));
         }
 
@@ -211,6 +281,43 @@ public class ArticleServiceImpl implements ArticleService {
         }
         result.setItems(ids.isEmpty() ? Collections.emptyList() : loadFeedDocuments(new ArrayList<>(ids)));
         return result;
+    }
+
+    @Override
+    public ArticleFeedVO getArticleFeedByAuthor(Long authorId, Integer size, String cursor) throws IOException {
+        if (size == null || size < 1 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("页大小无效");
+        }
+        FeedCursor before = FeedCursor.parse(cursor);
+        Result<UserAccountVO> accountVOResult = users.getUserInfo(authorId);
+        if (!accountVOResult.getCode().equals(200) || accountVOResult.getData() == null) {
+            log.warn("用户不存在: {}", authorId);
+            throw new RuntimeException("用户不存在");
+        }
+        SearchSourceBuilder sourceBuilder = authorArticleSource(authorId, size, before);
+        SearchResponse response = restHighLevelClient.search(new SearchRequest(new String[]{ElasticsearchConstant.ARTICLE_INDEX_NAME}, sourceBuilder), RequestOptions.DEFAULT);
+        List<ArticleToElasticsearchVO> items = extract(response);
+        ArticleFeedVO result = new ArticleFeedVO();
+        result.setHasMore(items.size() > size);
+        if (result.getHasMore()) {
+            Object[] sort = response.getHits().getHits()[size - 1].getSortValues();
+            result.setNextCursor(sort[0] + ":" + sort[1]);
+            items = items.subList(0, size);
+        }
+        result.setItems(items);
+        return result;
+    }
+
+    static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {
+        SearchSourceBuilder source = new SearchSourceBuilder()
+                .query(QueryBuilders.termQuery("authorId", Long.toString(authorId)))
+                .sort("publishedAt", SortOrder.DESC)
+                .sort("id", SortOrder.DESC)
+                .size(size + 1);
+        if (before != null) {
+            source.searchAfter(new Object[]{before.getTime(), Long.toString(before.getId())});
+        }
+        return source;
     }
 
     private NavigableSet<FeedCursor> readInbox(long viewer, FeedCursor before) {

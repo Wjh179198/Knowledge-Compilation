@@ -41,6 +41,7 @@ public class TokenValidateGatewayFilterFactory
 
     private static final String TOKEN_KEY_PREFIX = "user:login:token:";
     private static final String ARTICLE_LIST_PATH = "/knowledge/compilation/article/list";
+    private static final Pattern ARTICLE_DETAIL_PATH = Pattern.compile("/knowledge/compilation/article/[1-9][0-9]{0,18}");
 
     private static final Pattern BEARER = Pattern.compile("Bearer +([A-Za-z0-9._~+/-]+=*)",
             Pattern.CASE_INSENSITIVE);
@@ -100,6 +101,10 @@ public class TokenValidateGatewayFilterFactory
     }
 
     private boolean allowsAnonymous(ServerHttpRequest request) {
+        if (HttpMethod.GET.equals(request.getMethod())) {
+            return ARTICLE_DETAIL_PATH.matcher(request.getURI().getRawPath()).matches()
+                    && !request.getHeaders().containsKey(HttpHeaders.AUTHORIZATION);
+        }
         if (!HttpMethod.POST.equals(request.getMethod())) {
             return false;
         }

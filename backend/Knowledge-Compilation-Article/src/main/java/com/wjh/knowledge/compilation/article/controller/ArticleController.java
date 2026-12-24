@@ -5,6 +5,9 @@ import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
 import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
+import com.wjh.knowledge.compilation.article.vo.ArticleDetailVO;
+import lombok.Getter;
+import org.springframework.http.ResponseEntity;
 import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import lombok.extern.slf4j.Slf4j;
@@ -24,6 +27,25 @@ public class ArticleController {
 
     @Autowired
     private ArticleService articleService;
+
+    /**
+     * 根据ID获取文章详情
+     * @param id 文章ID
+     * @return 文章详情
+     */
+    @GetMapping("/{id:[1-9][0-9]*}")
+    public ResponseEntity<Result<ArticleDetailVO>> getArticleDetail(@PathVariable("id") long id) {
+        try {
+            ArticleDetailVO detail = articleService.getArticleDetail(id);
+            if (detail == null) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Result.error("文章不存在或已下架", 404));
+            }
+            return ResponseEntity.ok(Result.success(detail, "获取文章详情成功"));
+        } catch (RuntimeException e) {
+            log.error("获取文章详情失败 id={}", id, e);
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Result.error("文章暂时无法加载，请稍后重试", 503));
+        }
+    }
 
     /**
      * 发表文章
@@ -70,6 +92,12 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 获取首页文章列表
+     * @param page 页码
+     * @param size 页大小
+     * @return 文章列表
+     */
     @PostMapping("/list")
     public Result<ArticleSearchVO> listArticles(@RequestParam Integer page, @RequestParam Integer size) {
         try {
@@ -81,6 +109,13 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 搜索文章
+     * @param keyword 关键字
+     * @param page 页码
+     * @param size 页大小
+     * @return 搜索结果
+     */
     @PostMapping("/search")
     public Result<ArticleSearchVO> searchArticles(@RequestParam String keyword, @RequestParam Integer page, @RequestParam Integer size) {
         if (UserContext.getUserContext() == null) {
@@ -98,6 +133,12 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 获取关注文章
+     * @param size 页大小
+     * @param cursor 游标
+     * @return 关注文章
+     */
     @PostMapping("/feed")
     public Result<ArticleFeedVO> getArticleFeed(@RequestParam Integer size,
                                                 @RequestParam(required = false) String cursor) {
@@ -111,6 +152,25 @@ public class ArticleController {
         } catch (IOException | RuntimeException e) {
             log.error("获取关注文章失败", e);
             return Result.error("关注文章暂不可用，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
+        }
+    }
+
+    @GetMapping("/author/{authorId}")
+    public Result<ArticleFeedVO> getArticleFeedByAuthor(@PathVariable("authorId") Long authorId,
+                                                        @RequestParam Integer size,
+                                                        @RequestParam(required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            return Result.success(articleService.getArticleFeedByAuthor(authorId, size, cursor), "获取作者文章成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error("作者文章分页参数无效", HttpStatus.BAD_REQUEST.value());
+        } catch (IOException | RuntimeException e) {
+            log.error("获取作者文章失败", e);
+            return Result.error("获取作者文章失败，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }
 }

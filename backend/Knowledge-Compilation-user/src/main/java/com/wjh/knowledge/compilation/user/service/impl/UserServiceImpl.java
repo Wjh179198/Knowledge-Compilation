@@ -474,7 +474,7 @@ public class UserServiceImpl implements UserService {
         boolean hasMore = userFollows.size() > size;
 
         if (hasMore) {
-            userFollows.remove(userFollows.size() - 1);
+            userFollows.subList(0, size);
         }
 
         String nextCursor = hasMore ? String.valueOf(userFollows.get(userFollows.size() - 1).getId()) : null;

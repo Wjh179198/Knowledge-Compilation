@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { api, FollowRelationship } from './api.js';
+import ArticleList from './ArticleList.vue';
 import { highlightText } from './searchHighlight.js';
 import { validAvatarUrl } from './validation.js';
 import { profileUrl } from './profileRoute.js';
@@ -42,7 +43,6 @@ const results = ref([]);
 const isArticles = computed(() => type.value === 'articles');
 const loginRequired = computed(() => Boolean(keyword.value) && !props.token);
 const resultLabel = computed(() => isArticles.value ? '文章' : '用户');
-const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 const loading = ref(false);
 const error = ref('');
 const hasMore = ref(false);
@@ -188,6 +188,7 @@ function selectType(event, nextType) {
 }
 
 function syncLocation() {
+  if (window.location.hash === '#/following') return;
   const location = readLocation();
   showSearch(location.keyword, location.type);
 }
@@ -241,38 +242,7 @@ onUnmounted(() => {
       <button class="button primary" type="button" @click="emit('request-login')">登录 / 注册</button>
     </div>
     <div v-else :aria-busy="loading">
-      <ul v-if="isArticles && results.length" class="search-list">
-        <li v-for="article in results" :key="article.id">
-          <article class="search-article">
-            <div class="article-info">
-              <h2>
-                <component
-                  :is="part.highlighted ? 'mark' : 'span'"
-                  v-for="(part, index) in highlightText(article.title, keyword)"
-                  :key="index"
-                >{{ part.text }}</component>
-              </h2>
-              <p v-if="article.summary?.trim() || article.articlePrefix" class="article-summary">
-                <component
-                  :is="part.highlighted ? 'mark' : 'span'"
-                  v-for="(part, index) in highlightText(article.summary?.trim() || article.articlePrefix, keyword)"
-                  :key="index"
-                >{{ part.text }}</component>
-              </p>
-              <div class="article-meta">
-                <a :href="profileUrl(article.authorId)">{{ article.authorNickname || '知集用户' }}</a>
-                <time :datetime="article.publishedAt">{{ dateFormat.format(new Date(article.publishedAt)) }}</time>
-                <span>{{ article.likeCount ?? 0 }} 赞</span>
-                <span>{{ article.commentCount ?? 0 }} 评论</span>
-                <span>{{ article.favoriteCount ?? 0 }} 收藏</span>
-              </div>
-            </div>
-            <img v-if="validAvatarUrl(article.coverImagePath)" :key="article.coverImagePath"
-              :src="article.coverImagePath" class="article-cover" alt="" loading="lazy"
-              referrerpolicy="no-referrer" @error="$event.currentTarget.hidden = true" />
-          </article>
-        </li>
-      </ul>
+      <ArticleList v-if="isArticles && results.length" :articles="results" :keyword="keyword" />
       <ul v-else-if="results.length" class="search-list">
         <li v-for="user in results" :key="user.id" class="search-user">
           <a class="search-avatar" :href="profileUrl(user.id)" :aria-label="user.nickname + '的主页'" @click="emit('preview', user)">
@@ -481,58 +451,4 @@ onUnmounted(() => {
   text-align: center;
 }
 
-.search-article {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 20px;
-}
-
-.article-info {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.article-info h2 {
-  margin: 0;
-  font-size: 18px;
-  line-height: 1.5;
-}
-
-.article-summary {
-  margin: 6px 0 0;
-  color: var(--muted);
-  line-height: 1.65;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.article-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin-top: 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.article-meta a { color: var(--accent); }
-.article-meta a:hover { text-decoration: underline; }
-
-.article-cover {
-  width: min(26%, 156px);
-  aspect-ratio: 3 / 2;
-  object-fit: cover;
-  border-radius: 8px;
-}
-
-@media (max-width: 540px) {
-  .search-article { padding: 14px; gap: 10px; align-items: flex-start; }
-  .article-cover { aspect-ratio: 1; }
-  .article-info h2 { font-size: 16px; }
-  .article-meta { gap: 4px 10px; }
-}
 </style>

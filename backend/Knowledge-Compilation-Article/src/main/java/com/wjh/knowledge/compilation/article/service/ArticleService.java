@@ -3,12 +3,15 @@ package com.wjh.knowledge.compilation.article.service;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
 import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
+import com.wjh.knowledge.compilation.article.vo.ArticleDetailVO;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 
 import java.io.IOException;
 import java.util.List;
 
 public interface ArticleService {
+
+    ArticleDetailVO getArticleDetail(long id);
 
     String publishArticle(ArticlePublishDTO articlePublishDTO);
 
@@ -19,4 +22,6 @@ public interface ArticleService {
     ArticleSearchVO listArticles(Integer page, Integer size);
 
     ArticleFeedVO getArticleFeed(Integer size, String cursor) throws IOException;
+
+    ArticleFeedVO getArticleFeedByAuthor(Long authorId, Integer size, String cursor) throws IOException;
 }
