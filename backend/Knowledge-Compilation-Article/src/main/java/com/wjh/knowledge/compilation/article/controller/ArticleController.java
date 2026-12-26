@@ -1,14 +1,13 @@
 package com.wjh.knowledge.compilation.article.controller;
 
 import com.wjh.knowledge.compilation.article.context.UserContext;
+import com.wjh.knowledge.compilation.article.dto.ArticleCommentDTO;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
-import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
-import com.wjh.knowledge.compilation.article.vo.ArticleDetailVO;
+import com.wjh.knowledge.compilation.article.vo.*;
 import lombok.Getter;
 import org.springframework.http.ResponseEntity;
-import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -155,6 +154,13 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 获取作者文章列表
+     * @param authorId 作者ID
+     * @param size 页大小
+     * @param cursor 游标
+     * @return 作者文章列表
+     */
     @GetMapping("/author/{authorId}")
     public Result<ArticleFeedVO> getArticleFeedByAuthor(@PathVariable("authorId") Long authorId,
                                                         @RequestParam Integer size,
@@ -170,6 +176,51 @@ public class ArticleController {
             log.error("获取作者文章失败", e);
             return Result.error("获取作者文章失败，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
         } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    /**
+     * 发表评论
+     * @param articleId 文章ID
+     * @param articleCommentDTO 评论信息
+     * @return 评论结果
+     */
+    @PostMapping("/{articleId}/comments")
+    public Result<PostCommentVO> postComment(@PathVariable("articleId") Long articleId, @RequestBody ArticleCommentDTO articleCommentDTO) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            PostCommentVO postCommentVO = articleService.postComment(articleId, articleCommentDTO);
+            return Result.success(postCommentVO, "评论成功");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    /**
+     * 获取文章评论
+     * @param articleId 文章ID
+     * @return 文章评论
+     */
+    @GetMapping("/{articleId}/comments")
+    public Result<CommentFeedVO> getArticleComments(@PathVariable("articleId") Long articleId,
+                                                    @RequestParam(defaultValue = "20") Integer size,
+                                                    @RequestParam(required = false) String cursor,
+                                                    @RequestParam(required = false) Long rootCommentId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            CommentFeedVO articleComments = articleService.getArticleComments(articleId, size, cursor, rootCommentId);
+            return Result.success(articleComments, "获取文章评论成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            log.error("读取评论失败 articleId={}", articleId, e);
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }

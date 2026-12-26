@@ -27,6 +27,11 @@ public class ArticleSearchIndex {
                 .doc("article_count", count).retryOnConflict(3), RequestOptions.DEFAULT);
     }
 
+    public void updateCommentCount(String articleId, long count) throws IOException {
+        restHighLevelClient.update(new UpdateRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME, "_doc", articleId)
+                .doc("commentCount", count).retryOnConflict(3), RequestOptions.DEFAULT);
+    }
+
     public void indexArticle(ArticleToElasticsearchVO article) throws IOException {
         IndexRequest request = new IndexRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME).id(article.getId())
                 .create(true).source(JSON.toJSONString(article), XContentType.JSON);

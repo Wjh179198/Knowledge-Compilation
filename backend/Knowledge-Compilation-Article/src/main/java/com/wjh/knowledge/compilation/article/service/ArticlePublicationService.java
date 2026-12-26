@@ -5,6 +5,7 @@ import com.wjh.knowledge.compilation.article.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.article.dto.ArticleAudiencePage;
 import com.wjh.knowledge.compilation.article.entity.Article;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
+import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.connection.ReturnType;
@@ -31,6 +32,16 @@ public class ArticlePublicationService {
     private final UserAudienceClient users;
     private final StringRedisTemplate redis;
     private final ArticleSearchIndex searchIndex;
+    private final ArticleStatsMapper stats;
+
+    public void syncCommentCount(long articleId) throws IOException {
+        Long count = stats.selectCommentCount(articleId);
+        if (count == null && mapper.selectById(articleId) == null) return;
+        if (count == null || count < 0) {
+            throw new IllegalStateException("文章评论数无效 articleId=" + articleId);
+        }
+        searchIndex.updateCommentCount(Long.toString(articleId), count);
+    }
 
     public void process(ArticleToElasticsearchVO message, long timestamp) throws IOException {
         Article article = mapper.selectById(Long.parseLong(message.getId()));

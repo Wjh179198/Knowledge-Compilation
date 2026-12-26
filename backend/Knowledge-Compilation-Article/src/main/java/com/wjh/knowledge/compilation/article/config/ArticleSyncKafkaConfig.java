@@ -37,9 +37,14 @@ public class ArticleSyncKafkaConfig {
     }
 
     @Bean
+    public NewTopic commentPublishDeadLetterTopic() {
+        return new NewTopic(KafkaConstant.COMMENT_PUBLISH_TOPIC_NAME + ".DLT", 1, KafkaConstant.COMMENT_PUBLISH_TOPIC_REPLICA_NUM);
+    }
+
+    @Bean
     public SeekToCurrentErrorHandler articleSyncErrorHandler(KafkaTemplate<Object, Object> kafkaTemplate) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate,
-                (record, failure) -> new TopicPartition(DLT, -1)) {
+                (record, failure) -> new TopicPartition(record.topic() + ".DLT", -1)) {
             @Override
             protected void publish(ProducerRecord<Object, Object> record, KafkaOperations<Object, Object> operations) {
                 try {

@@ -17,6 +17,15 @@ import java.io.IOException;
 public class ArticleListenerService {
     private final ArticlePublicationService publications;
 
+    @KafkaListener(topics = KafkaConstant.COMMENT_PUBLISH_TOPIC_NAME, groupId = KafkaConstant.COMMENT_PUBLISH_TOPIC_GROUP_NAME)
+    public void listenCommentPublish(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
+        // key 是文章 ID，value 是评论 ID。重投时重新读取文章的最新计数。
+        long articleId = Long.parseLong(record.key());
+        if (articleId <= 0) throw new IllegalArgumentException("评论消息文章 ID 无效");
+        publications.syncCommentCount(articleId);
+        acknowledgment.acknowledge();
+    }
+
     @KafkaListener(topics = KafkaConstant.ARTICLE_PUBLISH_TOPIC_NAME, groupId = KafkaConstant.ARTICLE_PUBLISH_TOPIC_GROUP_NAME)
     public void listenArticlePublish(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
         ArticleToElasticsearchVO message = JSON.parseObject(record.value(), ArticleToElasticsearchVO.class);

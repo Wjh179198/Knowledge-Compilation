@@ -7,28 +7,21 @@ import com.wjh.knowledge.compilation.article.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.article.constant.KafkaConstant;
 import com.wjh.knowledge.compilation.article.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.article.context.UserContext;
+import com.wjh.knowledge.compilation.article.dto.ArticleCommentDTO;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
-import com.wjh.knowledge.compilation.article.entity.Article;
-import com.wjh.knowledge.compilation.article.entity.ArticleBodyImage;
-import com.wjh.knowledge.compilation.article.entity.ArticleContent;
-import com.wjh.knowledge.compilation.article.entity.ArticleStats;
+import com.wjh.knowledge.compilation.article.entity.*;
 import com.wjh.knowledge.compilation.article.enums.ActivityTargetType;
 import com.wjh.knowledge.compilation.article.enums.ActivityTypeEnum;
-import com.wjh.knowledge.compilation.article.mapper.ArticleBodyImageMapper;
-import com.wjh.knowledge.compilation.article.mapper.ArticleContentMapper;
-import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
-import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
+import com.wjh.knowledge.compilation.article.mapper.*;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
-import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
-import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
-import com.wjh.knowledge.compilation.article.vo.ArticleDetailVO;
-import com.wjh.knowledge.compilation.article.vo.FeedCursor;
+import com.wjh.knowledge.compilation.article.vo.*;
 import com.wjh.knowledge.compilation.article.vo.client.ActivityEvent;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import com.wjh.knowledge.compilation.article.vo.client.UserAccountVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang.StringUtils;
 import org.elasticsearch.action.get.MultiGetItemResponse;
 import org.elasticsearch.action.get.MultiGetRequest;
 import org.elasticsearch.action.get.MultiGetResponse;
@@ -59,6 +52,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -100,6 +95,8 @@ public class ArticleServiceImpl implements ArticleService {
     private StringRedisTemplate stringRedisTemplate;
     @Autowired
     private ThreadPoolExecutor threadPoolExecutor;
+    @Autowired
+    private ArticleCommentMapper articleCommentMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -299,6 +296,129 @@ public class ArticleServiceImpl implements ArticleService {
         return result;
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public PostCommentVO postComment(Long articleId, ArticleCommentDTO articleCommentDTO) {
+        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        String content = articleCommentDTO.getContent();
+        if (content == null || content.isEmpty()) {
+            log.warn("评论内容为空: {}", articleId);
+            throw new RuntimeException("评论内容为空");
+        }
+        String parentCommentId = articleCommentDTO.getParentCommentId();
+        ArticleComment parentComment = null;
+        if (parentCommentId != null) {
+            parentComment = articleCommentMapper.selectOne(new QueryWrapper<ArticleComment>()
+                    .eq("id", parentCommentId).eq("article_id", articleId));
+            if (parentComment == null) {
+                log.warn("父评论不存在: {}", parentCommentId);
+                throw new RuntimeException("父评论不存在");
+            }
+        }
+        ArticleComment articleComment = new ArticleComment();
+        articleComment.setArticleId(articleId);
+        articleComment.setAuthorId(UserContext.getUserContext().getId());
+        articleComment.setParentCommentId(parentComment != null ? parentComment.getId() : null);
+        articleComment.setRootCommentId(parentComment != null ? (parentComment.getRootCommentId() != null ? parentComment.getRootCommentId() : parentComment.getId()) : null);
+        articleComment.setContent(articleCommentDTO.getContent());
+        articleComment.setAuthorNickname(UserContext.getUserContext().getNickname());
+        articleComment.setAuthorAvatarUrl(UserContext.getUserContext().getAvatarUrl());
+        articleComment.setLikeCount(0L);
+        articleComment.setReplyToUserId(parentComment != null ? parentComment.getAuthorId() : null);
+        articleComment.setReplyCount(0L);
+        articleComment.setReplyToUserNickname(parentComment != null ? parentComment.getAuthorNickname() : null);
+        articleComment.setCreatedAt(LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS));
+        articleCommentMapper.insert(articleComment);
+        if (articleStatsMapper.incrementCommentCount(articleId) != 1) {
+            throw new IllegalStateException("文章统计不存在 articleId=" + articleId);
+        }
+        Long commentCount = articleStatsMapper.selectCommentCount(articleId);
+        if (articleComment.getRootCommentId() != null &&
+                articleCommentMapper.incrementReplyCount(articleId, articleComment.getRootCommentId()) != 1) {
+            throw new IllegalStateException("根评论不存在 rootId=" + articleComment.getRootCommentId());
+        }
+        // 写入动态
+        ActivityEvent activityEvent = ActivityEvent.builder().articleId(articleId)
+                .actorUserId(UserContext.getUserContext().getId())
+                .actionType(parentComment != null ? ActivityTypeEnum.REPLY.code : ActivityTypeEnum.ARTICLE_COMMENT.code)
+                .targetId(parentComment != null ? parentComment.getId() : articleId)
+                .targetType(parentComment != null ? ActivityTargetType.COMMENT.code : ActivityTargetType.ARTICLE.code)
+                .visibility(1)
+                .contentExcerptSnapshot(StringUtils.left(articleComment.getContent(), 100))
+                .targetTitleSnapshot(article.getTitle())
+                .createdAt(articleComment.getCreatedAt()).build();
+        users.insertActivity(activityEvent);
+        events.publishEvent(articleComment);
+        ArticleCommentVO articleCommentVO = ArticleCommentVO.builder().id(articleComment.getId().toString())
+                .authorId(articleComment.getAuthorId().toString())
+                .articleId(articleId.toString())
+                .authorNickname(UserContext.getUserContext().getNickname())
+                .authorAvatarUrl(UserContext.getUserContext().getAvatarUrl())
+                .content(content)
+                .createdAt(articleComment.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toString())
+                .parentCommentId(parentCommentId)
+                .rootCommentId(articleComment.getRootCommentId() != null ? articleComment.getRootCommentId().toString() : null)
+                .replyToUserId(articleComment.getReplyToUserId() != null ? articleComment.getReplyToUserId().toString() : null)
+                .replyToNickname(articleComment.getReplyToUserNickname())
+                .replyCount(0).build();
+        return PostCommentVO.builder().commentCount(commentCount).comment(articleCommentVO).build();
+    }
+
+    @Override
+    public CommentFeedVO getArticleComments(Long articleId, Integer size, String cursor, Long rootCommentId) {
+        if (size == null || size < 1 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("页大小无效");
+        }
+        boolean isExisted = articleMapper.selectCount(new QueryWrapper<Article>().eq("id", articleId)) > 0;
+        if (!isExisted) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        QueryWrapper<ArticleComment> query = new QueryWrapper<ArticleComment>().eq("article_id", articleId);
+        if (rootCommentId == null) {
+            query.isNull("root_comment_id");
+        } else {
+            query.eq("root_comment_id", rootCommentId);
+        }
+        FeedCursor before = FeedCursor.parse(cursor);
+        if (before != null) {
+            LocalDateTime time = LocalDateTime.ofInstant(Instant.ofEpochMilli(before.getTime()), ZoneId.systemDefault());
+            query.and(q -> q.lt("created_at", time)
+                    .or(same -> same.eq("created_at", time).lt("id", before.getId())));
+        }
+        List<ArticleComment> comments = articleCommentMapper.selectList(
+                query.orderByDesc("created_at", "id").last("LIMIT " + (size + 1)));
+        boolean hasMore = comments.size() > size;
+        String nextCursor = null;
+        if (hasMore) {
+            comments = comments.subList(0, size);
+            ArticleComment last = comments.get(size - 1);
+            long millis = last.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            nextCursor = new FeedCursor(millis, last.getId()).encode();
+        }
+        return CommentFeedVO.builder()
+                .items(comments.stream().map(comment -> ArticleCommentVO.builder()
+                        .id(comment.getId().toString())
+                        .authorId(comment.getAuthorId().toString())
+                        .articleId(articleId.toString())
+                        .authorNickname(comment.getAuthorNickname())
+                        .authorAvatarUrl(comment.getAuthorAvatarUrl())
+                        .content(comment.getContent())
+                        .createdAt(comment.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toString())
+                        .parentCommentId(comment.getParentCommentId() != null ? comment.getParentCommentId().toString() : null)
+                        .rootCommentId(comment.getRootCommentId() != null ? comment.getRootCommentId().toString() : null)
+                        .replyToUserId(comment.getReplyToUserId() != null ? comment.getReplyToUserId().toString() : null)
+                        .replyToNickname(comment.getReplyToUserNickname())
+                        .replyCount(comment.getReplyCount().intValue()).build()).collect(Collectors.toList()))
+                .hasMore(hasMore)
+                .nextCursor(nextCursor)
+                .build();
+    }
+
     static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {
         SearchSourceBuilder source = new SearchSourceBuilder()
                 .query(QueryBuilders.termQuery("authorId", Long.toString(authorId)))
@@ -451,6 +571,15 @@ public class ArticleServiceImpl implements ArticleService {
     public void sendPublication(ArticleToElasticsearchVO article) {
         kafkaTemplate.send(KafkaConstant.ARTICLE_PUBLISH_TOPIC_NAME, article.getAuthorId(), JSON.toJSONString(article))
                 .addCallback(result -> {}, error -> log.error("文章发布消息发送失败 articleId={}", article.getId(), error));
+    }
+
+    // 评论计数提交后再通知消费者，同一篇文章的评论和回复使用相同的分区键。
+    @TransactionalEventListener
+    public void sendCommentPublication(ArticleComment comment) {
+        kafkaTemplate.send(KafkaConstant.COMMENT_PUBLISH_TOPIC_NAME,
+                        comment.getArticleId().toString(), comment.getId().toString())
+                .addCallback(result -> {}, error -> log.error("评论消息发送失败 articleId={} commentId={}",
+                        comment.getArticleId(), comment.getId(), error));
     }
 
     static String articlePrefix(String body) {

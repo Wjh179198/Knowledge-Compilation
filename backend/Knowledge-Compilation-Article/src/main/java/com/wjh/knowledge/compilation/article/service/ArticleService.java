@@ -1,9 +1,8 @@
 package com.wjh.knowledge.compilation.article.service;
 
+import com.wjh.knowledge.compilation.article.dto.ArticleCommentDTO;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
-import com.wjh.knowledge.compilation.article.vo.ArticleSearchVO;
-import com.wjh.knowledge.compilation.article.vo.ArticleFeedVO;
-import com.wjh.knowledge.compilation.article.vo.ArticleDetailVO;
+import com.wjh.knowledge.compilation.article.vo.*;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 
 import java.io.IOException;
@@ -24,4 +23,8 @@ public interface ArticleService {
     ArticleFeedVO getArticleFeed(Integer size, String cursor) throws IOException;
 
     ArticleFeedVO getArticleFeedByAuthor(Long authorId, Integer size, String cursor) throws IOException;
+
+    PostCommentVO postComment(Long articleId, ArticleCommentDTO articleCommentDTO);
+
+    CommentFeedVO getArticleComments(Long articleId, Integer size, String cursor, Long rootCommentId);
 }
