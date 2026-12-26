@@ -47,9 +47,9 @@ import org.elasticsearch.search.SearchHit;
 import org.elasticsearch.search.SearchHits;
 import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.sort.SortOrder;
-import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -59,8 +59,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
@@ -248,20 +247,12 @@ public class ArticleServiceImpl implements ArticleService {
         long viewer = UserContext.getUserContext().getId();
         CompletableFuture<NavigableSet<FeedCursor>> inboxFuture = CompletableFuture.supplyAsync(
                 () -> readInbox(viewer, before), threadPoolExecutor);
-        CompletableFuture<List<Article>> verifiedFuture = CompletableFuture.supplyAsync(() -> {
-            Set<String> cached = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_VERIFY_KEY + viewer);
-            List<Long> verified = null;
-            if (cached != null) {
-                verified = cached.stream().map(Long::valueOf).collect(Collectors.toList());
-            }
-            return verifiedArticles(verified, before, size + 1);
-        }, threadPoolExecutor);
+        CompletableFuture<NavigableSet<FeedCursor>> verifiedFuture = CompletableFuture.supplyAsync(
+                () -> verifiedArticles(viewer, before, size + 1), threadPoolExecutor);
 
         CompletableFuture.allOf(inboxFuture, verifiedFuture).join();
         NavigableSet<FeedCursor> candidates = inboxFuture.join();
-        for (Article article : verifiedFuture.join()) {
-            candidates.add(FeedCursor.from(article));
-        }
+        candidates.addAll(verifiedFuture.join());
 
         // 按候选文章分页，ES 缺失文档时不补查，也不影响下一页起点。
         Set<String> ids = new LinkedHashSet<>();
@@ -326,7 +317,13 @@ public class ArticleServiceImpl implements ArticleService {
         Set<ZSetOperations.TypedTuple<String>> rows = stringRedisTemplate.opsForZSet()
                 .reverseRangeByScoreWithScores(RedisKeyConstant.USER_FOLLOW_ARTICLE_KEY + viewer, 0, max);
         NavigableSet<FeedCursor> inbox = new TreeSet<>();
-        if (rows == null) return inbox;
+        addCandidates(inbox, rows, before);
+        return inbox;
+    }
+
+    private void addCandidates(NavigableSet<FeedCursor> candidates,
+                               Set<ZSetOperations.TypedTuple<String>> rows, FeedCursor before) {
+        if (rows == null) return;
         for (ZSetOperations.TypedTuple<String> row : rows) {
             if (row == null || row.getScore() == null || row.getValue() == null) continue;
             long id;
@@ -336,20 +333,32 @@ public class ArticleServiceImpl implements ArticleService {
                 continue;
             }
             FeedCursor key = new FeedCursor(row.getScore().longValue(), id);
-            if (before == null || key.compareTo(before) > 0) inbox.add(key);
+            if (before == null || key.compareTo(before) > 0) candidates.add(key);
         }
-        return inbox;
     }
 
-    private List<Article> verifiedArticles(List<Long> authors, FeedCursor before, int limit) {
-        if (authors.isEmpty()) return Collections.emptyList();
-        QueryWrapper<Article> query = new QueryWrapper<Article>().select("id", "published_at").in("author_id", authors);
-        if (before != null) {
-            LocalDateTime time = LocalDateTime.ofInstant(Instant.ofEpochMilli(before.getTime()), ZoneId.systemDefault());
-            query.and(q -> q.lt("published_at", time)
-                    .or(same -> same.eq("published_at", time).lt("id", before.getId())));
+    @SuppressWarnings("unchecked")
+    private NavigableSet<FeedCursor> verifiedArticles(long viewer, FeedCursor before, int limit) {
+        Set<String> authors = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_VERIFY_KEY + viewer);
+        NavigableSet<FeedCursor> articles = new TreeSet<>();
+        if (authors == null || authors.isEmpty()) return articles;
+
+        double max = before == null ? Double.POSITIVE_INFINITY : before.getTime() - 1;
+        List<Object> results = stringRedisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+            for (String author : authors) {
+                byte[] key = (RedisKeyConstant.VERIFIED_AUTHOR_ARTICLES_KEY + author).getBytes(StandardCharsets.UTF_8);
+                // 单独取游标所在毫秒，避免已展示的 ID 占满 LIMIT，漏掉更早的文章。
+                if (before != null) {
+                    connection.zRevRangeByScoreWithScores(key, before.getTime(), before.getTime());
+                }
+                connection.zRevRangeByScoreWithScores(key, 0, max, 0, limit);
+            }
+            return null;
+        });
+        for (Object result : results) {
+            addCandidates(articles, (Set<ZSetOperations.TypedTuple<String>>) result, before);
         }
-        return articleMapper.selectList(query.orderByDesc("published_at", "id").last("LIMIT " + limit));
+        return articles;
     }
 
     List<ArticleToElasticsearchVO> loadFeedDocuments(List<String> ids) throws IOException {

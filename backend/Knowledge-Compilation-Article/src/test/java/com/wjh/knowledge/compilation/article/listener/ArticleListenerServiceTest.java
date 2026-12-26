@@ -13,6 +13,7 @@ import org.mockito.InOrder;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.ReturnType;
 import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.support.Acknowledgment;
 
@@ -28,6 +29,7 @@ public class ArticleListenerServiceTest {
     private final UserAudienceClient users = mock(UserAudienceClient.class);
     private final ArticleSearchIndex index = mock(ArticleSearchIndex.class);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
+    private final ZSetOperations<String, String> articles = mock(ZSetOperations.class);
     private final RedisConnection connection = mock(RedisConnection.class);
     private final Acknowledgment ack = mock(Acknowledgment.class);
     private final ArticleListenerService listener = new ArticleListenerService(
@@ -39,6 +41,7 @@ public class ArticleListenerServiceTest {
     private void prepare() {
         when(mapper.selectById(42L)).thenReturn(Article.builder().id(42L).authorId(7L).build());
         when(users.getArticleCount(7L)).thenReturn(9L);
+        when(redis.opsForZSet()).thenReturn(articles);
         when(redis.executePipelined(any(RedisCallback.class))).thenAnswer(call -> {
             RedisCallback<?> callback = call.getArgument(0);
             callback.doInRedis(connection);
@@ -86,6 +89,7 @@ public class ArticleListenerServiceTest {
         for (int i = 0; i < 3; i++) {
             listener.listenArticlePublish(record, ack);
         }
+        verify(articles, times(3)).add("article:verified:7", "0000000000000000042", 1000d);
         verify(index, times(2)).updateAuthorArticleCount("7", 9L);
         verify(index).updateAuthorArticleCount("7", 10L);
         verify(users, never()).incrementArticleCount(anyLong());
@@ -115,7 +119,8 @@ public class ArticleListenerServiceTest {
         verify(users).getAudience(7, 0);
         verify(users).getArticleCount(7L);
         verifyNoMoreInteractions(users);
-        verifyZeroInteractions(redis, connection);
+        verify(articles).add("article:verified:7", "0000000000000000042", 1000d);
+        verifyZeroInteractions(connection);
         verify(index).indexArticle(any());
         verify(index).updateAuthorArticleCount("7", 9L);
         verify(ack).acknowledge();

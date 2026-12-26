@@ -215,16 +215,15 @@ CREATE TABLE outbox_event (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='异步事件表，用于可靠同步Redis、ES和通知';
 
 -- Feed projection rules (Redis, not additional MySQL tables):
--- 1. Every published article goes into the global article ZSet and its author's article ZSet.
--- 2. If author.is_verified = 0, also ZADD to every current follower's inbox ZSet.
+-- 1. Verified authors write to article:verified:{authorId} with epoch millis and a 19-digit padded ID.
+-- 2. If author.is_verified = 0, ZADD to every current follower's inbox ZSet.
 -- 3. If author.is_verified = 1, skip fan-out for all followers. When reading a follower's feed, merge the
 --    inbox ZSet with followed V authors' article ZSets, then deduplicate by article ID.
 -- 4. Backfill all articles of newly followed normal authors in batches. On every inbox write,
 --    keep only the newest 1000 articles by publication time across all authors.
 --    On unfollow, remove all articles of that author, including verified authors.
 -- 5. Favorites are stored in a private per-user ZSet and must never be exposed through a public feed.
--- 6. On article deletion, remove it from Redis and Elasticsearch. A reader must still verify
---    returned IDs against MySQL, because asynchronous projection cleanup may lag.
+-- 6. On article deletion, remove it from Redis and Elasticsearch. Feed reads skip missing ES documents.
 -- 7. Changes to is_verified require rebuilding or invalidating affected feed projections.
 -- 8. Sort each feed by publication/action time plus ID as a deterministic tie-breaker.
 --

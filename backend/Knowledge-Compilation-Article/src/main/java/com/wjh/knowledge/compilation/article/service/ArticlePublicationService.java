@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -41,8 +42,7 @@ public class ArticlePublicationService {
             throw new IllegalArgumentException("发布消息作者与文章不匹配");
         }
         long score = message.getPublishedAt() == null ? timestamp : Instant.parse(message.getPublishedAt()).toEpochMilli();
-        byte[] member = article.getId().toString().getBytes(StandardCharsets.UTF_8);
-        push(authorId, member, score);
+        push(authorId, article.getId(), score);
         searchIndex.indexArticle(message);
         Long count = users.getArticleCount(authorId);
         if (count == null || count < 0) {
@@ -51,14 +51,20 @@ public class ArticlePublicationService {
         searchIndex.updateAuthorArticleCount(message.getAuthorId(), count);
     }
 
-    private void push(long authorId, byte[] member, long score) {
+    private void push(long authorId, long articleId, long score) {
+        byte[] member = Long.toString(articleId).getBytes(StandardCharsets.UTF_8);
         long cursor = 0;
         while (true) {
             ArticleAudiencePage page = users.getAudience(authorId, cursor);
             if (page == null || page.getVerified() == null || page.getFollowers() == null) {
                 throw new IllegalStateException("用户服务未返回完整的粉丝信息");
             }
-            if (page.getVerified()) return;
+            if (page.getVerified()) {
+                // 固定宽度确保同毫秒时 Redis 的字典序与数字 ID 顺序一致。
+                String id = String.format(Locale.ROOT, "%019d", articleId);
+                redis.opsForZSet().add(RedisKeyConstant.VERIFIED_AUTHOR_ARTICLES_KEY + authorId, id, score);
+                return;
+            }
             List<Long> recipients = new ArrayList<>();
             for (ArticleAudiencePage.Follower follower : page.getFollowers()) {
                 if (follower == null || follower.getId() == null) {

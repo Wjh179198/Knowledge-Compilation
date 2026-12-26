@@ -12,7 +12,7 @@
 
 - 按 ID 查询文章，文章不存在时直接 ACK。消费线程通过 OpenFeign 调用 User 服务内部接口 `GET /internal/users/{authorId}/article-audience?cursor=0`。此路径不通过公开网关，部署时仅允许受信服务访问。响应包含作者的 `verified`、粉丝列表 `followers[{id}]` 和下一页 `nextCursor`。每页最多 500 人，游标为空时结束。
 - 普通作者推送给所有粉丝。Redis 收件箱为 `user:follow:article:{粉丝ID}`，ZSet 成员为文章 ID，分值为发表时间的 Unix 毫秒数。每次写入后原子执行 `ZREMRANGEBYRANK key 0 -1001`，每个收件箱保留最新 1000 篇。
-- 大 V 统一采用拉模式。User 服务直接返回 `verified=true`、空粉丝列表和空游标。Article 服务跳过推送，继续写入 ES 和处理文章计数。读取 Feed 时需合并已关注大 V 的文章并按文章 ID 去重。
+- 大 V 发文时，消费者只向作者的 `article:verified:{作者ID}` 写入一次 ZADD，不向粉丝收件箱推送。score 为发布时间毫秒，member 为左补零至 19 位的文章 ID，同毫秒按数字 ID 降序读取。重复消费会更新同一成员。该 ZSet 保留全部历史文章，ES 索引和文章计数照常更新。
 - 以文章 ID 创建 ES 文章文档。文档已存在时保留已有的点赞数和评论数，继续同步作者文章数。
 - 每次消费都调用 User 服务内部接口 `GET /internal/users/{authorId}/article-count`，读取 MySQL 中的 `user_stats.article_count`。成功返回 HTTP 200 和整数，统计记录不存在时返回 HTTP 404，消费失败并重试。用返回值覆盖 ES 用户文档的 `article_count`，成功后 ACK。
 - 消费失败时保留已写入的 Redis 数据。重试时用相同的文章 ID 和发布时间执行 ZADD，重复消费不会重复增加文章数。

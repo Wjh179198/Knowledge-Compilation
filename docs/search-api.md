@@ -2,6 +2,68 @@
 
 前端首页的搜索框按用户昵称查询。搜索结果默认打开「用户」，可切换到「文章」空页。登录后可查看关注关系并在结果中关注或取关。本页记录搜索和关注功能的对接约定。
 
+## 关注作者的文章流
+
+点击顶部「关注」进入 `#/following`。游客看到登录入口，登录后自动加载。首页热门文章仍允许匿名访问。
+
+`POST /knowledge/compilation/article/feed?size=20`
+
+请求头必须包含 `Authorization: Bearer <token>`。服务端从登录上下文取得当前用户 ID。请求无正文，参数放在 URL 查询串中。
+
+| 参数 | 类型 | 约定 |
+| --- | --- | --- |
+| `size` | integer | 每页 1–50 条，前端固定为 20 |
+| `cursor` | string | 首次进入和刷新时省略。加载更多时原样传回上一页的 `nextCursor`，由前端进行 URL 编码 |
+
+### 成功响应
+
+以下为每页一条时的示例。文章字段与下方文章搜索一致。
+
+```json
+{
+  "code": 200,
+  "msg": "成功",
+  "data": {
+    "items": [
+      {
+        "id": "9007199254740993",
+        "authorId": "42",
+        "authorNickname": "林舟",
+        "title": "用 Redis 实现关注列表",
+        "summary": "如何按发布时间合并不同作者的文章？",
+        "articlePrefix": "当用户关注一位作者时，如何补齐最近发表的文章？",
+        "coverImagePath": null,
+        "publishedAt": "2026-12-20T08:30:00Z",
+        "likeCount": 24,
+        "commentCount": 8,
+        "favoriteCount": 12
+      }
+    ],
+    "hasMore": true,
+    "nextCursor": "1797755400000:9007199254740993"
+  }
+}
+```
+
+### 合并与分页
+
+1. 合并普通作者的 Redis 收件箱（保留最新 1000 条）和读取时拉取的大 V 文章，按文章 ID 去重。
+2. 按发布时间降序，同一毫秒内按文章 ID 的数值降序。游标指向本页最后一篇候选文章。下一页只取发布时间更早，或时间相同且 ID 更小的文章。
+3. 去重后多取一篇候选文章判断 `hasMore`。为 true 时，`nextCursor` 必须是与本次游标不同的非空字符串，即使 `items` 为空也可继续翻页。最后一页返回 `hasMore: false` 和 `nextCursor: null`。
+4. 加载下一页失败时保留已展示文章，重试沿用原游标。刷新从第一页重新加载，成功后替换旧列表。退出登录时清空当前列表。
+
+### 失败响应
+
+页大小或游标无效时业务码为 400，未登录或凭证过期为 401，服务不可用为 503。沿用 `Result<T>`，例如 `{"code":401,"msg":"请先登录","data":null}`。
+
+### 服务端读取流程
+
+Article 服务并行读取普通作者收件箱 `user:follow:article:{用户ID}` 和关注的大 V 集合 `user:follow:verified:{用户ID}`。通过 Redis Pipeline 批量读取各大 V 的 `article:verified:{作者ID}`，每位作者取最多 `size + 1` 条，翻页时另取游标所在毫秒的记录并过滤已展示的 ID。两路共用 `发布时间毫秒:文章ID` 游标。
+
+大 V 集合或文章 ZSet 为空时直接按空结果处理，不回查 MySQL。首次上线或 Redis 数据丢失时，用 [历史回填脚本](../database/backfill_verified_feed.sql) 生成并导入 Redis 命令。回填期间须确保 MySQL 会话时区与发文服务一致，回填关注关系时应暂停关注和取关写入，避免旧关系被重新加入。
+
+每页最多调用一次 ES MultiGet，仅查询前 `size` 篇候选文章。缺失文档直接跳过，不补查。详情查询不再核对关注关系或账号状态。取关后，Redis 清理完成前仍可能看到该作者的文章。删除文章在 ES 同步完成后生效。
+
 ## 搜索用户
 
 `POST /knowledge/compilation/user/search`
