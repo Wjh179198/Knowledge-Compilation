@@ -22,6 +22,18 @@ export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.status = status; }
 }
 
+export const COMMENT_LIMIT = 1000;
+const isId = value => typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value);
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+
+function validComment(item, articleId, rootId) {
+  return isId(item?.id) && item.articleId === articleId && isId(item.authorId) &&
+    typeof item.authorNickname === 'string' && typeof item.content === 'string' && item.content.trim() &&
+    Number.isFinite(Date.parse(item.createdAt)) && item.rootCommentId === rootId &&
+    (rootId === null ? item.parentCommentId === null && isCount(item.replyCount)
+      : isId(item.parentCommentId) && isId(item.replyToUserId) && typeof item.replyToNickname === 'string');
+}
+
 export function usesHomeCursor(section) {
   return ['articles', 'following', 'followers', 'activities'].includes(section);
 }
@@ -86,6 +98,40 @@ export function createApi(fetcher = globalThis.fetch) {
   }
   return {
     uploadImage,
+    async comments(articleId, rootId = null, cursor = null, token) {
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!isId(articleId) || (rootId !== null && !isId(rootId))) throw new ApiError('文章或评论 ID 无效', 400);
+      const query = new URLSearchParams({ size: 20 });
+      if (rootId !== null) query.set('rootCommentId', rootId);
+      if (cursor !== null) query.set('cursor', cursor);
+      const { data } = await request(`/${articleId}/comments?${query}`, { base: ARTICLE_BASE, token });
+      if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
+          data.items.some(item => !validComment(item, articleId, rootId)) ||
+          (data.hasMore && (!data.items.length || typeof data.nextCursor !== 'string' ||
+            !data.nextCursor.trim() || data.nextCursor === cursor))) {
+        throw new ApiError('评论列表数据不完整，请重试。');
+      }
+      return data;
+    },
+    async postComment(token, articleId, text, parent = null) {
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!isId(articleId) || (parent && (!isId(parent.id) || parent.articleId !== articleId))) {
+        throw new ApiError('文章或回复目标无效', 400);
+      }
+      const content = text.trim();
+      if (!content || Array.from(content).length > COMMENT_LIMIT) {
+        throw new ApiError(`请输入 1 到 ${COMMENT_LIMIT} 字的评论。`, 400);
+      }
+      const parentCommentId = parent?.id ?? null;
+      const { data } = await request(`/${articleId}/comments`, {
+        base: ARTICLE_BASE, method: 'POST', token, body: { content, parentCommentId },
+      });
+      if (!validComment(data?.comment, articleId, parent?.rootCommentId ?? parentCommentId) ||
+          data.comment.parentCommentId !== parentCommentId || !isCount(data.commentCount)) {
+        throw new ApiError('未收到完整的发布结果，请刷新确认后再试。');
+      }
+      return data;
+    },
     async articleDetail(id) {
       if (!/^[1-9]\d{0,18}$/.test(id)) throw new ApiError('文章 ID 无效', 400);
       const { data } = await request('/' + id, { base: ARTICLE_BASE });

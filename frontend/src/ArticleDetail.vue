@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { api } from './api.js';
+import ArticleComments from './ArticleComments.vue';
 import { articleBlocks } from './article.js';
 import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
 
-const props = defineProps({ id: { type: String, required: true } });
+const props = defineProps({ id: { type: String, required: true }, token: String, restoring: Boolean });
+const emit = defineEmits(['request-login', 'unauthorized']);
 const article = ref(null);
 const error = ref(null);
 const blocks = computed(() => articleBlocks(article.value.body, article.value.bodyImages));
@@ -55,8 +57,14 @@ onMounted(load);
     <div class="counts">
       <span>{{ article.likeCount }} 赞</span>
       <span>{{ article.favoriteCount }} 收藏</span>
-      <span>{{ article.commentCount }} 评论</span>
     </div>
+    <p v-if="restoring" role="status">正在加载评论…</p>
+    <p v-else-if="!token">
+      <button type="button" class="button subtle" @click="emit('request-login')">登录后查看评论和回复</button>
+    </p>
+    <ArticleComments v-else :article-id="id" :author-id="article.authorId" :token="token"
+                     :initial-count="article.commentCount ?? 0"
+                     @request-login="emit('request-login')" @unauthorized="emit('unauthorized', $event)" />
   </article>
 </template>
 

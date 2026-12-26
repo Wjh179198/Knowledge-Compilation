@@ -2,6 +2,9 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import AccountSettings from './AccountSettings.vue';
 import ArticleEditor from './ArticleEditor.vue';
+import ArticleDetail from './ArticleDetail.vue';
+import FollowingFeed from './FollowingFeed.vue';
+import { readArticleId } from './article.js';
 import SiteSearch from './SiteSearch.vue';
 import UserHome from './UserHome.vue';
 import { profileUrl, readProfile } from './profileRoute.js';
@@ -22,7 +25,10 @@ const sending = ref(false);
 const showPassword = ref(false);
 const user = ref(null);
 const profilePage = ref(readProfile(window.location.hash));
+const articleId = ref(readArticleId(window.location.hash));
 const writing = ref(window.location.hash === '#/write');
+const following = ref(window.location.hash === '#/following');
+const homeActive = computed(() => !profilePage.value && !writing.value && !following.value && !articleId.value);
 const editorOwner = ref(null);
 watch(() => user.value?.id, id => {
   if (id) editorOwner.value = id;
@@ -30,6 +36,8 @@ watch(() => user.value?.id, id => {
 const preview = ref(null);
 const restoring = ref(true);
 function syncProfile() {
+  following.value = window.location.hash === '#/following';
+  articleId.value = readArticleId(window.location.hash);
   writing.value = window.location.hash === '#/write';
   profilePage.value = readProfile(window.location.hash);
   if (accountMenu.value) accountMenu.value.open = false;
@@ -190,7 +198,10 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
   <div class="site-shell">
     <header class="site-header">
       <a href="/" class="brand" aria-label="知集首页"><span class="brand-mark">知</span><span>知集<span class="brand-caption">KNOWLEDGE COMPILATION</span></span></a>
-      <nav aria-label="主导航"><a :class="{ 'nav-current': !profilePage && !writing }" href="/" :aria-current="!profilePage && !writing ? 'page' : undefined">首页</a></nav>
+      <nav aria-label="主导航">
+        <a href="/" :class="{ 'nav-current': homeActive }" :aria-current="homeActive ? 'page' : undefined">首页</a>
+        <a href="#/following" :class="{ 'nav-current': following }" :aria-current="following ? 'page' : undefined">关注</a>
+      </nav>
       <div class="account-actions">
         <a v-if="!writing" class="write-link" href="#/write">写文章</a>
         <details v-if="user" ref="accountMenu" class="account-menu">
@@ -219,10 +230,14 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
         <ArticleEditor v-if="editorOwner" v-show="user?.id" :key="editorOwner"
                        :token="token" @unauthorized="clearSession" />
       </template>
+      <ArticleDetail v-else-if="articleId" :id="articleId" :key="articleId" :token="token" :restoring="restoring"
+                     @request-login="openAuth" @unauthorized="clearSession" />
       <UserHome v-else-if="profilePage" :key="profilePage.id" :route="profilePage"
                 :token="token" :viewer="user" :preview="preview" :restoring="restoring"
                 @preview="preview = $event" @request-login="openAuth"
                 @edit="openSettings('profile')" @unauthorized="clearSession" />
+      <FollowingFeed v-else-if="following" :token="token" :restoring="restoring"
+                     @request-login="openAuth" @unauthorized="clearSession" />
       <SiteSearch v-else
         @preview="preview = $event"
         :token="token"
