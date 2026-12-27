@@ -23,7 +23,7 @@ public class ArticleCountRpcTest {
         UserStatsMapper stats = mock(UserStatsMapper.class);
         when(stats.getArticleCount(7L)).thenReturn(0L, 3000000000L);
         when(stats.getArticleCount(8L)).thenReturn(null);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ArticleAudienceController(null, null, stats)).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ArticleAudienceController(null, null, stats, null)).build();
         mvc.perform(get("/internal/users/7/article-count")).andExpect(status().isOk()).andExpect(content().string("0"));
         mvc.perform(get("/internal/users/7/article-count")).andExpect(status().isOk()).andExpect(content().string("3000000000"));
         mvc.perform(get("/internal/users/8/article-count")).andExpect(status().isNotFound());
@@ -36,7 +36,7 @@ public class ArticleCountRpcTest {
         UserAccount author = new UserAccount();
         author.setIsVerified(1);
         when(accounts.selectById(7L)).thenReturn(author);
-        ArticleAudiencePage page = new ArticleAudienceController(accounts, follows, null).getAudience(7L, 0L);
+        ArticleAudiencePage page = new ArticleAudienceController(accounts, follows, null, null).getAudience(7L, 0L);
         assertTrue(page.getVerified());
         assertTrue(page.getFollowers().isEmpty());
         assertNull(page.getNextCursor());
@@ -47,7 +47,7 @@ public class ArticleCountRpcTest {
     public void returnsSuccessOnlyWhenAuthorStatsUpdated() throws Exception {
         UserStatsMapper stats = mock(UserStatsMapper.class);
         when(stats.incrementArticleCount(7L)).thenReturn(1);
-        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ArticleAudienceController(null, null, stats)).build();
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ArticleAudienceController(null, null, stats, null)).build();
         mvc.perform(post("/internal/users/7/article-count/increment")).andExpect(status().isNoContent());
         mvc.perform(post("/internal/users/8/article-count/increment")).andExpect(status().isNotFound());
         verify(stats).incrementArticleCount(7L);

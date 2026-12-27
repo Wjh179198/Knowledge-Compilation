@@ -63,6 +63,12 @@ public class UserListenerService {
         acknowledgment.acknowledge();
     }
 
+    @KafkaListener(topics = KafkaConstant.NOTIFICATION_TOPIC_NAME, groupId = KafkaConstant.NOTIFICATION_TOPIC_GROUP_NAME)
+    public void listenNotification(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) {
+        userService.listenNotification(record);
+        acknowledgment.acknowledge();
+    }
+
     private UserToElasticsearchVO readUser(ConsumerRecord<String, String> record) {
         UserToElasticsearchVO user = JSON.parseObject(record.value(), UserToElasticsearchVO.class);
         if (user == null || user.getId() == null || user.getId().trim().isEmpty()) {

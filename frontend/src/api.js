@@ -39,6 +39,12 @@ export function usesHomeCursor(section) {
 }
 
 export function createApi(fetcher = globalThis.fetch) {
+  async function notificationRequest(token, suffix, method = 'GET') {
+    if (!token) throw new ApiError('请先登录', 401);
+    const { data } = await request('/notifications' + suffix, { token, method });
+    if (!isCount(data?.unreadCount)) throw new ApiError('未读消息数量无效。');
+    return data;
+  }
   async function request(path, { base = BASE, method = 'GET', body, form = false, token } = {}) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
@@ -98,6 +104,41 @@ export function createApi(fetcher = globalThis.fetch) {
   }
   return {
     uploadImage,
+    async notifications(token, cursor = null) {
+      if (!token) throw new ApiError('请先登录', 401);
+      const query = new URLSearchParams({ size: 20 });
+      if (cursor !== null) query.set('cursor', cursor);
+      const { data } = await request('/notifications?' + query, { token });
+      if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
+          data.items.some(item => !isId(item?.id) || ![1, 2, 3, 4, 5, 6].includes(item.notificationType) ||
+            !Number.isFinite(Date.parse(item.createdAt)) ||
+            (item.readAt !== null && !Number.isFinite(Date.parse(item.readAt))) ||
+            (item.actorUserId != null && !isId(item.actorUserId)) ||
+            (item.articleId != null && !isId(item.articleId))) ||
+          (data.hasMore && (!data.items.length || typeof data.nextCursor !== 'string' ||
+            !data.nextCursor.trim() || data.nextCursor === cursor))) {
+        throw new ApiError('消息列表数据不完整，请重试。');
+      }
+      return data;
+    },
+    unreadNotifications: token => notificationRequest(token, '/unread-count'),
+    async readNotification(token, id) {
+      if (!isId(id)) throw new ApiError('通知 ID 无效', 400);
+      return notificationRequest(token, '/' + id + '/read', 'PUT');
+    },
+    readAllNotifications: token => notificationRequest(token, '/read-all', 'PUT'),
+    async notificationStream(token, signal) {
+      if (!token) throw new ApiError('请先登录', 401);
+      const response = await fetcher(BASE + '/notifications/stream', {
+        headers: { Authorization: 'Bearer ' + token, Accept: 'text/event-stream' },
+        credentials: 'omit', cache: 'no-store', signal,
+      });
+      if (response.status === 401) throw new ApiError('登录状态已失效，请重新登录。', 401);
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('text/event-stream') || !response.body) {
+        throw new ApiError('实时消息暂时不可用。', response.status);
+      }
+      return response.body;
+    },
     async comments(articleId, rootId = null, cursor = null, token) {
       if (!token) throw new ApiError('请先登录', 401);
       if (!isId(articleId) || (rootId !== null && !isId(rootId))) throw new ApiError('文章或评论 ID 无效', 400);

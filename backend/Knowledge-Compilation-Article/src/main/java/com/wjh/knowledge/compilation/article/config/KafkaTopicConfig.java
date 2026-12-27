@@ -29,4 +29,15 @@ public class KafkaTopicConfig {
                 KafkaConstant.COMMENT_PUBLISH_TOPIC_PARTITION_NUM,
                 KafkaConstant.COMMENT_PUBLISH_TOPIC_REPLICA_NUM);
     }
+
+    /**
+     * 创建通知主题
+     * @return NewTopic
+     */
+    @Bean
+    public NewTopic notificationTopic() {
+        return new NewTopic(KafkaConstant.NOTIFICATION_TOPIC_NAME,
+                KafkaConstant.NOTIFICATION_TOPIC_PARTITION_NUM,
+                KafkaConstant.NOTIFICATION_TOPIC_REPLICA_NUM);
+    }
 }

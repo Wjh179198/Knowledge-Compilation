@@ -5,6 +5,7 @@ import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.exception.SearchException;
 import com.wjh.knowledge.compilation.user.result.Result;
+import com.wjh.knowledge.compilation.user.service.NotificationStreamService;
 import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.*;
 import lombok.extern.slf4j.Slf4j;
@@ -12,12 +13,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,6 +35,25 @@ public class UserController {
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private NotificationStreamService notificationStreams;
+
+    @GetMapping(value = "/notifications/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public ResponseEntity<SseEmitter> notificationStream(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        Matcher token = BEARER_TOKEN.matcher(authorization == null ? "" : authorization);
+        if (UserContext.getUserContext() == null || !token.matches()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        Long userId = UserContext.getUserContext().getId();
+        SseEmitter emitter = notificationStreams.connect(userId, token.group(1));
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_EVENT_STREAM)
+                .header(HttpHeaders.CACHE_CONTROL, "no-cache, no-store")
+                .header("X-Accel-Buffering", "no")
+                .body(emitter);
+    }
 
     /**
      * 修改个人信息
@@ -231,5 +254,67 @@ public class UserController {
             return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
         }
         return Result.success(userService.getUserActivities(userId, cursor, size), "查询成功");
+    }
+
+    /**
+     * 获取通知列表
+     * @param size 大小
+     * @param cursor 游标
+     * @return 通知列表
+     */
+    @GetMapping("/notifications")
+    public Result<NotificationFeedVO> getNotifications(@RequestParam(value = "size", defaultValue = "20") Integer size,
+                                                      @RequestParam(value = "cursor", required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            NotificationFeedVO notifications = userService.getNotifications(size, cursor);
+            return Result.success(notifications, "查询成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    /**
+     * 获取通知未读数量
+     * @return 未读通知数量
+     */
+    @GetMapping("/notifications/unread-count")
+    public Result<Map<String, Long>> getNotificationsUnreadCount() {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        return Result.success(userService.getNotificationsUnreadCount(), "查询成功");
+    }
+
+    @PutMapping("/notifications/{notificationId}/read")
+    public Result<Map<String, Long>> readNotification(@PathVariable("notificationId") Long notificationId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            return Result.success(userService.readNotification(notificationId), "标记成功");
+        } catch (NoSuchElementException e) {
+            return Result.error("通知不存在", HttpStatus.NOT_FOUND.value());
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @PutMapping("/notifications/read-all")
+    public Result<Map<String, Long>> readAllNotifications() {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            return Result.success(userService.readAllNotifications(), "标记成功");
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
     }
 }

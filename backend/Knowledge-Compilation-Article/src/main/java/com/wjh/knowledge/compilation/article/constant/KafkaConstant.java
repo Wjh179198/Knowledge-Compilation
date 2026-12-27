@@ -17,4 +17,10 @@ public class KafkaConstant {
     public static final Short COMMENT_PUBLISH_TOPIC_REPLICA_NUM = 1;
 
     public static final String COMMENT_PUBLISH_TOPIC_GROUP_NAME = "comment_publish_topic_group";
+
+    public static final String NOTIFICATION_TOPIC_NAME = "notification_topic";
+
+    public static final Integer NOTIFICATION_TOPIC_PARTITION_NUM = 3;
+
+    public static final Short NOTIFICATION_TOPIC_REPLICA_NUM = 1;
 }

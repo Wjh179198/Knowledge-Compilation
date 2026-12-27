@@ -4,6 +4,7 @@ import com.wjh.knowledge.compilation.article.client.UserAudienceClient;
 import com.wjh.knowledge.compilation.article.dto.ArticleAudiencePage;
 import com.wjh.knowledge.compilation.article.entity.Article;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
+import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
 import com.wjh.knowledge.compilation.article.service.ArticlePublicationService;
 import com.wjh.knowledge.compilation.article.service.ArticleSearchIndex;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.*;
 
 public class ArticleListenerServiceTest {
     private final ArticleMapper mapper = mock(ArticleMapper.class);
+    private final ArticleStatsMapper stats = mock(ArticleStatsMapper.class);
     private final UserAudienceClient users = mock(UserAudienceClient.class);
     private final ArticleSearchIndex index = mock(ArticleSearchIndex.class);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
@@ -33,10 +35,57 @@ public class ArticleListenerServiceTest {
     private final RedisConnection connection = mock(RedisConnection.class);
     private final Acknowledgment ack = mock(Acknowledgment.class);
     private final ArticleListenerService listener = new ArticleListenerService(
-            new ArticlePublicationService(mapper, users, redis, index));
+            new ArticlePublicationService(mapper, users, redis, index, stats));
+    private final ConsumerRecord<String, String> comment =
+            new ConsumerRecord<>("comment_publish_topic", 0, 2L, "42", "301");
     private final ConsumerRecord<String, String> record = new ConsumerRecord<>("article_publish_topic", 0, 1L, "7",
             "{\"id\":\"42\",\"authorId\":\"7\",\"publishedAt\":\"1970-01-01T00:00:01Z\"}");
     private final byte[] member = "42".getBytes(StandardCharsets.UTF_8);
+
+    @Test
+    public void replayedCommentsReadLatestArticleCountBeforeAck() throws IOException {
+        when(stats.selectCommentCount(42L)).thenReturn(8L, 8L, 12L);
+        InOrder order = inOrder(stats, index, ack);
+        for (long count : new long[]{8, 8, 12}) {
+            listener.listenCommentPublish(comment, ack);
+            order.verify(stats).selectCommentCount(42L);
+            order.verify(index).updateCommentCount("42", count);
+            order.verify(ack).acknowledge();
+        }
+    }
+
+    @Test
+    public void commentIndexFailureLeavesRecordUnacknowledged() throws IOException {
+        when(stats.selectCommentCount(42L)).thenReturn(0L);
+        doThrow(new IOException("ES unavailable")).when(index).updateCommentCount("42", 0L);
+        try {
+            listener.listenCommentPublish(comment, ack);
+            fail("Expected ES failure");
+        } catch (IOException expected) {
+            verifyZeroInteractions(ack);
+        }
+    }
+
+    @Test
+    public void deletedArticleSkipsCommentUpdate() throws IOException {
+        when(stats.selectCommentCount(42L)).thenReturn(null);
+        listener.listenCommentPublish(comment, ack);
+        verify(mapper).selectById(42L);
+        verifyZeroInteractions(index);
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    public void missingStatisticsForExistingArticleDoesNotOverwriteEs() throws IOException {
+        when(stats.selectCommentCount(42L)).thenReturn(null);
+        when(mapper.selectById(42L)).thenReturn(Article.builder().id(42L).build());
+        try {
+            listener.listenCommentPublish(comment, ack);
+            fail("Expected missing statistics");
+        } catch (IllegalStateException expected) {
+            verifyZeroInteractions(index, ack);
+        }
+    }
 
     private void prepare() {
         when(mapper.selectById(42L)).thenReturn(Article.builder().id(42L).authorId(7L).build());

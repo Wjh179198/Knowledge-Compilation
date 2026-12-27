@@ -14,15 +14,19 @@ import com.wjh.knowledge.compilation.user.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.user.entity.*;
 import com.wjh.knowledge.compilation.user.enums.ActivityTargetType;
 import com.wjh.knowledge.compilation.user.enums.ActivityTypeEnum;
+import com.wjh.knowledge.compilation.user.enums.NotificationTypeEnum;
 import com.wjh.knowledge.compilation.user.exception.SearchException;
 import com.wjh.knowledge.compilation.user.mapper.*;
 import com.wjh.knowledge.compilation.user.result.Result;
+import com.wjh.knowledge.compilation.user.service.NotificationStreamService;
 import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.*;
 import com.wjh.knowledge.compilation.user.vo.client.ArticleVO;
+import com.wjh.knowledge.compilation.user.vo.kafka.NotificationMessage;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
 import org.elasticsearch.action.update.UpdateRequest;
@@ -41,6 +45,8 @@ import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.fetch.subphase.highlight.HighlightBuilder;
 import org.elasticsearch.search.sort.SortOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -52,10 +58,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.io.IOException;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -101,6 +109,10 @@ public class UserServiceImpl implements UserService {
     private ThreadPoolExecutor threadPoolExecutor;
     @Autowired
     private ArticleClient articleClient;
+    @Autowired
+    private NotificationMapper notificationMapper;
+    @Autowired
+    private NotificationStreamService notificationStreams;
 
     @Override
     public CurrentUserVO updateProfile(UpdateProfileRequestDTO updateProfileRequestDTO) {
@@ -601,6 +613,160 @@ public class UserServiceImpl implements UserService {
                 .hasMore(hasMore)
                 .nextCursor(nextCursor)
                 .build();
+    }
+
+    @Override
+    public void listenNotification(ConsumerRecord<String, String> record) {
+        NotificationMessage message = JSON.parseObject(record.value(), NotificationMessage.class);
+        Long userId = message.getReceiverUserId();
+        Notification notification = Notification.builder()
+                .notificationType(message.getNotificationType()).receiverUserId(userId)
+                .eventId(message.getEventId()).createdAt(message.getCreatedAt()).build();
+        try {
+            notificationMapper.insert(notification);
+        } catch (DuplicateKeyException duplicate) {
+            return;
+        }
+        String key = RedisKeyConstant.USER_NOTIFICATION_KEY + userId;
+        updateUnreadCache(key, () -> {
+            // 缓存丢失时不能仅写入新通知，否则之前的未读会被漏计。
+            if (cacheReady(key)) stringRedisTemplate.opsForSet().add(key, notification.getId().toString());
+        });
+        notificationStreams.publish(userId, notification.getId());
+    }
+
+    @Override
+    public NotificationFeedVO getNotifications(Integer size, String cursor) {
+        if (size == null || size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("页大小不合法");
+        }
+        Long userId = UserContext.getUserContext().getId();
+        QueryWrapper<Notification> query = new QueryWrapper<Notification>().eq("receiver_user_id", userId);
+        if (cursor != null) {
+            if (!cursor.matches("[0-9]{1,13}:[1-9][0-9]{0,18}")) throw new IllegalArgumentException("游标无效");
+            int split = cursor.indexOf(':');
+            LocalDateTime time = LocalDateTime.ofInstant(Instant.ofEpochMilli(Long.parseLong(cursor.substring(0, split))),
+                    ZoneId.systemDefault());
+            long id = Long.parseLong(cursor.substring(split + 1));
+            query.and(q -> q.lt("created_at", time).or(same -> same.eq("created_at", time).lt("id", id)));
+        }
+        List<Notification> rows = notificationMapper.selectList(
+                query.orderByDesc("created_at", "id").last("LIMIT " + (size + 1)));
+        boolean hasMore = rows.size() > size;
+        String next = null;
+        if (hasMore) {
+            rows = rows.subList(0, size);
+            Notification last = rows.get(size - 1);
+            next = last.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + ":" + last.getId();
+        }
+        Set<Long> eventIds = rows.stream().map(Notification::getEventId).collect(Collectors.toSet());
+        Map<Long, ActivityEvent> events = eventIds.isEmpty() ? Collections.emptyMap() :
+                activityEventMapper.selectBatchIds(eventIds).stream().collect(Collectors.toMap(ActivityEvent::getId, e -> e));
+        Set<Long> actors = events.values().stream().map(ActivityEvent::getActorUserId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, UserAccount> accounts = actors.isEmpty() ? Collections.emptyMap() :
+                userAccountMapper.selectList(new QueryWrapper<UserAccount>().select("id", "nickname", "avatar_url")
+                        .in("id", actors)).stream().collect(Collectors.toMap(UserAccount::getId, a -> a));
+        List<NotificationVO> items = new ArrayList<>();
+        for (Notification row : rows) {
+            NotificationVO.NotificationVOBuilder item = NotificationVO.builder()
+                    .id(row.getId().toString()).eventId(row.getEventId().toString())
+                    .notificationType(row.getNotificationType())
+                    .readAt(notificationTime(row.getReadAt())).createdAt(notificationTime(row.getCreatedAt()));
+            ActivityEvent event = events.get(row.getEventId());
+            if (event != null) {
+                item.articleId(Objects.toString(event.getArticleId(), null)).targetTitleSnapshot(event.getTargetTitleSnapshot());
+                if (row.getNotificationType() != NotificationTypeEnum.ARTICLE_FAVORITE.code) {
+                    item.contentExcerptSnapshot(event.getContentExcerptSnapshot());
+                    UserAccount actor = accounts.get(event.getActorUserId());
+                    if (actor != null) {
+                        item.actorUserId(actor.getId().toString()).actorNickname(actor.getNickname())
+                                .actorAvatarUrl(actor.getAvatarUrl());
+                    }
+                }
+            }
+            items.add(item.build());
+        }
+        return NotificationFeedVO.builder().items(items).hasMore(hasMore).nextCursor(next).build();
+    }
+
+    private String notificationTime(LocalDateTime time) {
+        return time == null ? null : time.atZone(ZoneId.systemDefault()).toInstant().toString();
+    }
+
+    @Override
+    public Map<String, Long> getNotificationsUnreadCount() {
+        long userId = UserContext.getUserContext().getId();
+        return Collections.singletonMap("unreadCount", unreadCount(userId));
+    }
+
+    @Override
+    public Map<String, Long> readNotification(Long notificationId) {
+        if (notificationId == null || notificationId <= 0) throw new IllegalArgumentException("通知 ID 无效");
+        long userId = UserContext.getUserContext().getId();
+        int changed = notificationMapper.markRead(userId, notificationId, LocalDateTime.now());
+        if (changed == 0 && notificationMapper.countOwned(userId, notificationId) == 0) {
+            throw new NoSuchElementException("通知不存在");
+        }
+        String key = RedisKeyConstant.USER_NOTIFICATION_KEY + userId;
+        updateUnreadCache(key, () -> stringRedisTemplate.opsForSet().remove(key, notificationId.toString()));
+        if (changed > 0) notificationStreams.publishRead(userId, notificationId);
+        return Collections.singletonMap("unreadCount", unreadCount(userId));
+    }
+
+    @Override
+    public Map<String, Long> readAllNotifications() {
+        long userId = UserContext.getUserContext().getId();
+        int changed = notificationMapper.batchUpdateReadAt(LocalDateTime.now(), userId);
+        String key = RedisKeyConstant.USER_NOTIFICATION_KEY + userId;
+        updateUnreadCache(key, () -> stringRedisTemplate.delete(key));
+        if (changed > 0) notificationStreams.publishRead(userId, null);
+        return Collections.singletonMap("unreadCount", notificationMapper.countUnread(userId));
+    }
+
+    // 仅信任完整回填后设置过期时间的集合。旧版本遗留的永久集合在首次读取时重建。
+    private boolean cacheReady(String key) {
+        Long ttl = stringRedisTemplate.getExpire(key);
+        return ttl != null && ttl > 0;
+    }
+
+    private long unreadCount(long userId) {
+        String key = RedisKeyConstant.USER_NOTIFICATION_KEY + userId;
+        try {
+            if (cacheReady(key)) {
+                Long count = stringRedisTemplate.opsForSet().size(key);
+                if (count != null && count > 0) return count;
+            }
+        } catch (DataAccessException e) {
+            log.warn("未读缓存不可用，回查数据库 userId={}", userId);
+            return notificationMapper.countUnread(userId);
+        }
+        // 超大未读集合直接走索引计数，避免一次全量加载到内存。
+        int limit = 1000;
+        long count = notificationMapper.countUnread(userId);
+        if (count > limit) return count;
+        List<Long> ids = count == 0 ? Collections.emptyList() : notificationMapper.unreadIds(userId, limit);
+        updateUnreadCache(key, () -> {
+            stringRedisTemplate.delete(key);
+            if (!ids.isEmpty()) {
+                stringRedisTemplate.opsForSet().add(key, ids.stream().map(String::valueOf).toArray(String[]::new));
+                stringRedisTemplate.expire(key, 10, TimeUnit.MINUTES);
+            }
+        });
+        return count;
+    }
+
+    private void updateUnreadCache(String key, Runnable update) {
+        try {
+            update.run();
+        } catch (DataAccessException e) {
+            log.warn("更新未读缓存失败，尝试失效缓存 key={}", key, e);
+            try {
+                stringRedisTemplate.delete(key);
+            } catch (DataAccessException ignored) {
+                log.warn("未读缓存不可用，等待过期 key={}", key);
+            }
+        }
     }
 
     private String nicknameContainsPattern(String keyword) {

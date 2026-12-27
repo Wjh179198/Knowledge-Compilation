@@ -4,6 +4,7 @@ import com.wjh.knowledge.compilation.user.dto.UpdatePasswordRequestDTO;
 import com.wjh.knowledge.compilation.user.dto.UpdateProfileRequestDTO;
 import com.wjh.knowledge.compilation.user.vo.*;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 
 import java.io.IOException;
 import java.util.List;
@@ -37,4 +38,15 @@ public interface UserService {
     UserSearchFollowVO getFollowers(Long userId, Long cursor, Integer size);
 
     UserActivityVO getUserActivities(Long userId, Long cursor, Integer size);
+
+    void listenNotification(ConsumerRecord<String, String> record);
+
+    NotificationFeedVO getNotifications(Integer size, String cursor);
+
+    Map<String, Long> getNotificationsUnreadCount();
+
+    Map<String, Long> readNotification(Long notificationId);
+
+    Map<String, Long> readAllNotifications();
+
 }

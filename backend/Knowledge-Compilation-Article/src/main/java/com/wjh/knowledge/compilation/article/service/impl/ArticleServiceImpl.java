@@ -12,6 +12,7 @@ import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.entity.*;
 import com.wjh.knowledge.compilation.article.enums.ActivityTargetType;
 import com.wjh.knowledge.compilation.article.enums.ActivityTypeEnum;
+import com.wjh.knowledge.compilation.article.enums.NotificationTypeEnum;
 import com.wjh.knowledge.compilation.article.mapper.*;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
@@ -20,6 +21,7 @@ import com.wjh.knowledge.compilation.article.vo.client.ActivityEvent;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import com.wjh.knowledge.compilation.article.vo.client.UserAccountVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
+import com.wjh.knowledge.compilation.article.vo.kafka.NotificationMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.StringUtils;
 import org.elasticsearch.action.get.MultiGetItemResponse;
@@ -351,8 +353,20 @@ public class ArticleServiceImpl implements ArticleService {
                 .contentExcerptSnapshot(StringUtils.left(articleComment.getContent(), 100))
                 .targetTitleSnapshot(article.getTitle())
                 .createdAt(articleComment.getCreatedAt()).build();
-        users.insertActivity(activityEvent);
+        Result<Long> insertActivity = users.insertActivity(activityEvent);
+        if (!insertActivity.getCode().equals(200)) {
+            log.warn("插入动态失败: {}", activityEvent);
+            throw new RuntimeException("插入动态失败");
+        }
         events.publishEvent(articleComment);
+        // 发送通知
+        Long receiverUserId = parentComment != null ? parentComment.getAuthorId() : article.getAuthorId();
+        if (!receiverUserId.equals(UserContext.getUserContext().getId())) {
+            events.publishEvent(NotificationMessage.builder().eventId(insertActivity.getData())
+                    .notificationType(parentComment != null ? NotificationTypeEnum.COMMENT_REPLY.code : NotificationTypeEnum.ARTICLE_COMMENT.code)
+                    .receiverUserId(receiverUserId)
+                    .createdAt(articleComment.getCreatedAt()).build());
+        }
         ArticleCommentVO articleCommentVO = ArticleCommentVO.builder().id(articleComment.getId().toString())
                 .authorId(articleComment.getAuthorId().toString())
                 .articleId(articleId.toString())
@@ -581,6 +595,15 @@ public class ArticleServiceImpl implements ArticleService {
                 .addCallback(result -> {}, error -> log.error("评论消息发送失败 articleId={} commentId={}",
                         comment.getArticleId(), comment.getId(), error));
     }
+
+    // 通知提交后再通知消费者
+    @TransactionalEventListener
+    public void sendNotification(NotificationMessage notificationMessage) {
+        kafkaTemplate.send(KafkaConstant.NOTIFICATION_TOPIC_NAME, notificationMessage.getReceiverUserId().toString(), JSON.toJSONString(notificationMessage))
+                .addCallback(result -> {}, error -> log.error("通知消息发送失败 eventId={} receiverUserId={}",
+                        notificationMessage.getEventId(), notificationMessage.getReceiverUserId(), error));
+    }
+
 
     static String articlePrefix(String body) {
         int end = 0;

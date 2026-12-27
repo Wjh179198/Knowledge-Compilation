@@ -4,6 +4,8 @@ import AccountSettings from './AccountSettings.vue';
 import ArticleEditor from './ArticleEditor.vue';
 import ArticleDetail from './ArticleDetail.vue';
 import FollowingFeed from './FollowingFeed.vue';
+import NotificationCenter from './NotificationCenter.vue';
+import { useNotifications } from './notifications.js';
 import { readArticleId } from './article.js';
 import SiteSearch from './SiteSearch.vue';
 import UserHome from './UserHome.vue';
@@ -28,7 +30,8 @@ const profilePage = ref(readProfile(window.location.hash));
 const articleId = ref(readArticleId(window.location.hash));
 const writing = ref(window.location.hash === '#/write');
 const following = ref(window.location.hash === '#/following');
-const homeActive = computed(() => !profilePage.value && !writing.value && !following.value && !articleId.value);
+const messages = ref(window.location.hash === '#/notifications');
+const homeActive = computed(() => !profilePage.value && !writing.value && !following.value && !articleId.value && !messages.value);
 const editorOwner = ref(null);
 watch(() => user.value?.id, id => {
   if (id) editorOwner.value = id;
@@ -36,6 +39,7 @@ watch(() => user.value?.id, id => {
 const preview = ref(null);
 const restoring = ref(true);
 function syncProfile() {
+  messages.value = window.location.hash === '#/notifications';
   following.value = window.location.hash === '#/following';
   articleId.value = readArticleId(window.location.hash);
   writing.value = window.location.hash === '#/write';
@@ -44,6 +48,7 @@ function syncProfile() {
   window.scrollTo(0, 0);
 }
 const token = ref('');
+const { unread, revision, lastRead, refreshCount, updateCount } = useNotifications(token, clearSession);
 const sessionKey = 'knowledge-compilation:access-token';
 let sessionVersion = 0;
 const loggingOut = ref(false);
@@ -201,6 +206,13 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
       <nav aria-label="主导航">
         <a href="/" :class="{ 'nav-current': homeActive }" :aria-current="homeActive ? 'page' : undefined">首页</a>
         <a href="#/following" :class="{ 'nav-current': following }" :aria-current="following ? 'page' : undefined">关注</a>
+        <a href="#/notifications" class="messages-link" :class="{ 'nav-current': messages }"
+           :aria-current="messages ? 'page' : undefined" :aria-label="unread ? '消息，' + unread + ' 条未读' : '消息'">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8ZM10 20a2.4 2.4 0 0 0 4 0" />
+          </svg>
+          消息<span v-if="unread" class="unread-badge">{{ unread > 99 ? '99+' : unread }}</span>
+        </a>
       </nav>
       <div class="account-actions">
         <a v-if="!writing" class="write-link" href="#/write">写文章</a>
@@ -238,6 +250,9 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
                 @edit="openSettings('profile')" @unauthorized="clearSession" />
       <FollowingFeed v-else-if="following" :token="token" :restoring="restoring"
                      @request-login="openAuth" @unauthorized="clearSession" />
+      <NotificationCenter v-else-if="messages" :token="token" :restoring="restoring" :unread="unread"
+                          :revision="revision" :last-read="lastRead" @request-login="openAuth" @unauthorized="clearSession"
+                          @refresh-count="refreshCount" @update-count="updateCount" />
       <SiteSearch v-else
         @preview="preview = $event"
         :token="token"

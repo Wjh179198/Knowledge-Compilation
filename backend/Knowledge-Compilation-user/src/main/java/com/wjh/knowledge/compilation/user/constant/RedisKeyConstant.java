@@ -26,4 +26,6 @@ public class RedisKeyConstant {
     public static final String USER_FOLLOW_KEY = "user:follow:"; // 用户关注key
 
     public static final String USER_FOLLOW_VERIFY_KEY = "user:follow:verified:";
+
+    public static final String USER_NOTIFICATION_KEY = "user:notification:";
 }
