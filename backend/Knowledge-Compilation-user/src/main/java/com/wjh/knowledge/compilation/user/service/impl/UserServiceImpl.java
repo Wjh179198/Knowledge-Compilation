@@ -3,6 +3,7 @@ package com.wjh.knowledge.compilation.user.service.impl;
 import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.wjh.knowledge.compilation.user.client.ArticleClient;
 import com.wjh.knowledge.compilation.user.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
@@ -192,13 +193,20 @@ public class UserServiceImpl implements UserService {
         }
         userFollowMapper.insert(UserFollow.builder().followerId(currentUser.getId()).followeeId(userId).createdAt(LocalDateTime.now()).build());
         changeCounts(currentUser.getId(), userId, 1);
-        activityEventMapper.insert(ActivityEvent.builder()
+        ActivityEvent activity = ActivityEvent.builder()
                 .actorUserId(currentUser.getId())
                 .actionType(ActivityTypeEnum.USER_FOLLOW.code)
                 .targetId(userId)
                 .targetType(ActivityTargetType.USER.code).visibility(1)
-                .createdAt(LocalDateTime.now()).build());
-        sendAfterCommit(currentUser.getId(), userId, "1");
+                .createdAt(LocalDateTime.now()).build();
+        if (activityEventMapper.insert(activity) != 1 || activity.getId() == null) {
+            throw new IllegalStateException("关注动态写入失败");
+        }
+        sendFollowAfterCommit(currentUser.getId(), userId, "1");
+        sendAfterCommit(KafkaConstant.NOTIFICATION_TOPIC_NAME, userId.toString(), NotificationMessage.builder()
+                .eventId(activity.getId()).receiverUserId(userId)
+                .notificationType(NotificationTypeEnum.FOLLOW.code)
+                .createdAt(activity.getCreatedAt()).build());
         return followResponse(currentUser.getId(), userId, true);
     }
 
@@ -219,17 +227,21 @@ public class UserServiceImpl implements UserService {
                 .followerCount(userStatsMapper.selectById(userId).getFollowerCount()).build();
     }
 
-    private void sendAfterCommit(Long followerId, Long followeeId, String type) {
+    private void sendFollowAfterCommit(Long followerId, Long followeeId, String type) {
         UserFollowVO message = UserFollowVO.builder().followerId(followerId.toString())
                 .followeeId(followeeId.toString()).type(type).build();
+        sendAfterCommit(KafkaConstant.USER_FOLLOW_TOPIC_NAME, message.getFolloweeId(), message);
+    }
+
+    private void sendAfterCommit(String topic, String key, Object message) {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
             @Override
             public void afterCommit() {
                 try {
-                    kafkaTemplate.send(KafkaConstant.USER_FOLLOW_TOPIC_NAME, message.getFolloweeId(), JSON.toJSONString(message))
-                            .addCallback(result -> {}, error -> log.error("关注消息发送失败: {}", message, error));
+                    kafkaTemplate.send(topic, key, JSON.toJSONString(message))
+                            .addCallback(result -> {}, error -> log.error("消息发送失败 topic={} message={}", topic, message, error));
                 } catch (RuntimeException error) {
-                    log.error("关注消息发送失败: {}", message, error);
+                    log.error("消息发送失败 topic={} message={}", topic, message, error);
                 }
             }
         });
@@ -334,9 +346,12 @@ public class UserServiceImpl implements UserService {
                 .eq("follower_id", viewerId).eq("followee_id", userId));
         if (deleted > 0) {
             changeCounts(viewerId, userId, -1);
-            activityEventMapper.delete(new QueryWrapper<ActivityEvent>().eq("actor_user_id", viewerId)
-                    .eq("target_id", userId).eq("action_type", ActivityTypeEnum.USER_FOLLOW.code));
-            sendAfterCommit(viewerId, userId, "0");
+            // 通知可能已经入库，也可能仍在 Kafka 中。保留被引用的动态，只从主页隐藏。
+            activityEventMapper.update(null, new UpdateWrapper<ActivityEvent>()
+                    .eq("actor_user_id", viewerId).eq("target_id", userId)
+                    .eq("action_type", ActivityTypeEnum.USER_FOLLOW.code)
+                    .eq("visibility", 1).set("visibility", 0));
+            sendFollowAfterCommit(viewerId, userId, "0");
         }
         return followResponse(viewerId, userId, false);
     }
@@ -566,8 +581,11 @@ public class UserServiceImpl implements UserService {
                 .orderByDesc(ActivityEvent::getId)
                 .last("LIMIT " + (size + 1));
 
-        // 过滤掉非公开动态
-        if (!UserContext.getUserContext().getId().equals(userId)) {
+        // 取关后隐藏自己的历史关注动态，其他私密动态（如收藏）仍仅本人可见。
+        if (UserContext.getUserContext().getId().equals(userId)) {
+            lambdaQueryWrapper.and(q -> q.ne(ActivityEvent::getActionType, ActivityTypeEnum.USER_FOLLOW.code)
+                    .or().eq(ActivityEvent::getVisibility, 1));
+        } else {
             lambdaQueryWrapper.eq(ActivityEvent::getVisibility, 1);
         }
 

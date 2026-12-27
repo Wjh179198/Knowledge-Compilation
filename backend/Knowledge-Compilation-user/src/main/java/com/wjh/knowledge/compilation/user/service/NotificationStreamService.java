@@ -115,7 +115,8 @@ public class NotificationStreamService {
         data.put("type", "NOTIFICATION");
         data.put("action", action);
         data.put("notificationId", notificationId == null ? null : notificationId.toString());
-        data.put("unreadCount", redis.opsForSet().size(RedisKeyConstant.USER_NOTIFICATION_KEY + userId.toString()));
+        // 新通知入库时未读集合可能尚未回填，每次推送只为接收者统计一次。
+        data.put("unreadCount", notificationMapper.countUnread(userId));
         return data;
     }
 
