@@ -35,7 +35,7 @@ function validComment(item, articleId, rootId) {
 }
 
 export function usesHomeCursor(section) {
-  return ['articles', 'following', 'followers', 'activities'].includes(section);
+  return ['articles', 'following', 'followers', 'activities', 'collections', 'liked-articles'].includes(section);
 }
 
 export function createApi(fetcher = globalThis.fetch) {
@@ -89,9 +89,28 @@ export function createApi(fetcher = globalThis.fetch) {
     if (!url) throw new ApiError(`上传接口未返回有效的${label}地址。`);
     return url;
   }
-  async function articlePage(path, params, token, method = 'POST') {
+  async function articleReaction(token, id, action, enabled) {
+    if (!token) throw new ApiError('请先登录', 401);
+    if (!isId(id)) throw new ApiError('文章 ID 无效', 400);
+    const reading = action === 'reactions';
+    if (!reading && (!['like', 'favorite'].includes(action) || typeof enabled !== 'boolean')) {
+      throw new ApiError('文章操作无效', 400);
+    }
+    const { data } = await request(`/${id}/${action}`, {
+      base: ARTICLE_BASE, token, method: reading ? 'GET' : enabled ? 'PUT' : 'DELETE',
+    });
+    const validLike = typeof data?.liked === 'boolean' && isCount(data.likeCount);
+    const validFavorite = typeof data?.favorited === 'boolean' && isCount(data.favoriteCount);
+    if (data?.articleId !== id || (reading && (!validLike || !validFavorite)) ||
+        (action === 'like' && (!validLike || data.liked !== enabled)) ||
+        (action === 'favorite' && (!validFavorite || data.favorited !== enabled))) {
+      throw new ApiError('文章点赞或收藏状态异常，请重试。');
+    }
+    return data;
+  }
+  async function articlePage(path, params, token, method = 'POST', base = ARTICLE_BASE) {
     const query = new URLSearchParams(params);
-    const { data } = await request(`${path}?${query}`, { base: ARTICLE_BASE, method, token });
+    const { data } = await request(`${path}?${query}`, { base, method, token });
     const validId = id => typeof id === 'string' && /^[1-9]\d*$/.test(id);
     if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
         data.items.some(item => !validId(item?.id) || !validId(item.authorId) ||
@@ -104,6 +123,9 @@ export function createApi(fetcher = globalThis.fetch) {
   }
   return {
     uploadImage,
+    articleReactions: (token, id) => articleReaction(token, id, 'reactions'),
+    setArticleLike: (token, id, enabled) => articleReaction(token, id, 'like', enabled),
+    setArticleFavorite: (token, id, enabled) => articleReaction(token, id, 'favorite', enabled),
     async notifications(token, cursor = null) {
       if (!token) throw new ApiError('请先登录', 401);
       const query = new URLSearchParams({ size: 20 });
@@ -202,24 +224,24 @@ export function createApi(fetcher = globalThis.fetch) {
       return data;
     },
     async homeList(id, section, position, token) {
-      const byCursor = usesHomeCursor(section);
-      if (!byCursor && section !== 'liked-articles') {
-        throw new ApiError('不支持的列表类型。');
-      }
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!usesHomeCursor(section)) throw new ApiError('不支持的列表类型。');
       const query = new URLSearchParams();
-      if (byCursor) {
-        if (position != null) query.set('cursor', position);
-      } else {
-        query.set('page', position);
-      }
+      if (position != null) query.set('cursor', position);
       query.set('size', '20');
-      if (section === 'articles') {
-        if (!token) throw new ApiError('请先登录', 401);
-        const data = await articlePage(`/author/${encodeURIComponent(id)}`, query, token, 'GET');
-        if (data.items.some(item => item.authorId !== String(id))) {
+      if (['articles', 'collections', 'liked-articles'].includes(section)) {
+        const author = section === 'articles';
+        const path = author ? `/author/${encodeURIComponent(id)}` : `/${encodeURIComponent(id)}/${section}`;
+        const data = await articlePage(path, query, token, 'GET', author ? ARTICLE_BASE : BASE);
+        if (author && data.items.some(item => item.authorId !== String(id))) {
           throw new ApiError('文章作者与当前主页不一致。');
         }
-        if (data.hasMore && (typeof data.nextCursor !== 'string' || !data.nextCursor.trim() ||
+        const time = section === 'collections' ? 'favoritedAt' : 'likedAt';
+        if (!author && data.items.some(item => !Number.isFinite(Date.parse(item[time])) ||
+            ![item.likeCount, item.favoriteCount, item.commentCount].every(isCount))) {
+          throw new ApiError('文章列表数据不完整。');
+        }
+        if (data.hasMore && ((!author && !data.items.length) || typeof data.nextCursor !== 'string' || !data.nextCursor.trim() ||
             data.nextCursor === position)) {
           throw new ApiError('文章列表游标无效，请重试。');
         }
@@ -228,7 +250,7 @@ export function createApi(fetcher = globalThis.fetch) {
       const { data } = await request(`/${encodeURIComponent(id)}/${section}?${query}`, { token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
           data.items.some(item => !item?.id)) throw new ApiError('列表数据不完整。');
-      if (byCursor && data.hasMore) {
+      if (data.hasMore) {
         const next = data.nextCursor;
         if (!data.items.length || typeof next !== 'string' || !/^[1-9]\d*$/.test(next) ||
             (position != null && BigInt(next) >= BigInt(position))) {

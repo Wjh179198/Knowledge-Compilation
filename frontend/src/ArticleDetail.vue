@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { api } from './api.js';
 import ArticleComments from './ArticleComments.vue';
+import ArticleReactions from './ArticleReactions.vue';
 import { articleBlocks } from './article.js';
 import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
@@ -54,10 +55,8 @@ onMounted(load);
              loading="lazy" referrerpolicy="no-referrer" @error="$event.target.hidden = true" />
       </template>
     </div>
-    <div class="counts">
-      <span>{{ article.likeCount }} 赞</span>
-      <span>{{ article.favoriteCount }} 收藏</span>
-    </div>
+    <ArticleReactions :article="article" :token="token" :restoring="restoring"
+                      @request-login="emit('request-login')" @unauthorized="emit('unauthorized', $event)" />
     <p v-if="restoring" role="status">正在加载评论…</p>
     <p v-else-if="!token">
       <button type="button" class="button subtle" @click="emit('request-login')">登录后查看评论和回复</button>
@@ -71,7 +70,7 @@ onMounted(load);
 <style scoped>
 .reader { max-width: 780px; margin: 0 auto; overflow-wrap: anywhere; }
 h1 { line-height: 1.4; margin-bottom: 20px; }
-.byline, .counts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 14px; color: var(--muted); }
+.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 14px; color: var(--muted); }
 .byline a { display: inline-flex; align-items: center; gap: 10px; color: var(--accent); font-weight: 600; }
 .byline img { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
 .summary { margin: 28px 0; padding: 4px 18px; border-left: 3px solid var(--accent); color: #626359; line-height: 1.85; }
@@ -79,5 +78,4 @@ h1 { line-height: 1.4; margin-bottom: 20px; }
 .body p { margin: 0; min-height: 1.95em; white-space: pre-wrap; }
 .cover, .body img { max-width: 100%; height: auto; border-radius: 10px; }
 .cover:not([hidden]), .body img:not([hidden]) { display: block; margin: 24px auto; }
-.counts { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); }
 </style>

@@ -52,15 +52,40 @@ test('还有数据时拒绝缺失、非字符串和未向前推进的游标', as
   }
 });
 
-test('点赞文章继续使用页码', async () => {
-  const data = { items: [{ id }], hasMore: false };
-  const api = createApi(async (url, options) => {
-    assert.equal(url, '/knowledge/compilation/user/' + id + '/liked-articles?page=2&size=20');
-    assert.equal(options.headers.Authorization, 'Bearer ' + token);
-    return result(data);
+const card = { id, title: '文章', authorId: '2', publishedAt: '2026-12-19T10:30:00Z',
+  likeCount: 1, favoriteCount: 0, commentCount: 3 };
+
+for (const [section, time] of [['liked-articles', 'likedAt'], ['collections', 'favoritedAt']]) {
+  test(section + ' 按操作时间翻页，允许不同作者，重试保留游标', async () => {
+    const urls = [];
+    const cursor = '1797755400000:9007199254740995';
+    const item = { ...card, [time]: '2026-12-20T08:30:00Z' };
+    const api = createApi(async (url, options) => {
+      urls.push(url);
+      assert.equal(options.method, 'GET');
+      assert.equal(options.headers.Authorization, 'Bearer ' + token);
+      if (urls.length === 1) return result({ items: [item], hasMore: true, nextCursor: cursor });
+      if (urls.length === 2) return Response.json({ code: 503, msg: '重试' });
+      return result({ items: [], hasMore: false, nextCursor: null });
+    });
+    await assert.rejects(api.homeList(id, section, null, ''), { status: 401 });
+    const first = await api.homeList(id, section, null, token);
+    assert.deepEqual(first.items, [item]);
+    await assert.rejects(api.homeList(id, section, first.nextCursor, token), /重试/);
+    assert.equal((await api.homeList(id, section, first.nextCursor, token)).hasMore, false);
+    const path = '/knowledge/compilation/user/' + id + '/' + section;
+    const next = path + '?cursor=' + encodeURIComponent(cursor) + '&size=20';
+    assert.deepEqual(urls, [path + '?size=20', next, next]);
   });
-  assert.deepEqual(await api.homeList(id, 'liked-articles', 2, token), data);
-});
+
+  test(section + ' 拒绝缺少操作时间的文章和重复游标', async () => {
+    const data = { items: [card], hasMore: true, nextCursor: '123:4' };
+    const api = createApi(async () => result(data));
+    await assert.rejects(api.homeList(id, section, null, token), /列表数据不完整/);
+    data.items = [{ ...card, [time]: '2026-12-20T08:30:00Z' }];
+    await assert.rejects(api.homeList(id, section, data.nextCursor, token), /游标无效/);
+  });
+}
 
 test('主页文章按作者查询，保留长 ID 和时间游标，重试不跳页', async () => {
   assert.equal(usesHomeCursor('articles'), true);
@@ -95,9 +120,9 @@ test('主页文章拒绝游客、错误的作者和重复游标', async () => {
   await assert.rejects(api.homeList('5', 'articles', data.nextCursor, token), /游标无效/);
 });
 
-test('收藏栏目不发请求，错误数据和过期凭证不能显示成空列表', async () => {
+test('不支持的栏目、错误数据和过期凭证不能显示成空列表', async () => {
   const api = createApi(async () => result({ items: [] }));
-  await assert.rejects(api.homeList(id, 'collections', 1, token), /不支持/);
+  await assert.rejects(api.homeList(id, 'unknown', null, token), /不支持/);
   await assert.rejects(api.homeList(id, 'followers', null, token), /列表数据不完整/);
   await assert.rejects(api.userHome(id, token), /资料不完整/);
   const expired = createApi(async () => Response.json({ code: 401 }));

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onUnmounted, reactive, ref, watch } from 'vue';
-import { api, FollowRelationship, usesHomeCursor } from './api.js';
+import { api, FollowRelationship } from './api.js';
 import { profileUrl } from './profileRoute.js';
 import { articleUrl } from './article.js';
 import ArticleList from './ArticleList.vue';
@@ -11,7 +11,6 @@ const props = defineProps({
   token: String, viewer: Object, preview: Object, restoring: Boolean,
 });
 const emit = defineEmits(['request-login', 'unauthorized', 'edit', 'preview']);
-const tabs = { articles: '文章', activities: '动态', collections: '收藏', 'liked-articles': '点赞的文章' };
 const actions = ['', '发表了文章', '点赞了文章', '收藏了文章', '评论了文章', '回复了评论', '点赞了评论', '关注了用户'];
 const stats = [
   ['following', '关注', 'followingCount'], ['followers', '粉丝', 'followerCount'], ['articles', '文章', 'articleCount'],
@@ -24,6 +23,15 @@ const id = props.route.id; // App 在主页用户变化时重建组件
 const section = computed(() => props.route.section);
 const people = computed(() => ['following', 'followers'].includes(section.value));
 const self = computed(() => String(props.viewer?.id) === id);
+const tabs = computed(() => ({
+  articles: '文章', activities: '动态', ...(self.value ? { collections: '收藏' } : {}), 'liked-articles': '点赞的文章',
+}));
+const privateList = computed(() => section.value === 'collections' && !self.value);
+const reaction = computed(() => {
+  if (section.value === 'collections') return { label: '收藏', time: 'favoritedAt', remove: api.setArticleFavorite };
+  if (section.value === 'liked-articles') return { label: '点赞', time: 'likedAt', remove: api.setArticleLike };
+  return null;
+});
 const home = ref(null);
 const profile = computed(() => {
   if (self.value) return { ...home.value, ...props.viewer };
@@ -41,7 +49,8 @@ const items = ref([]);
 const more = ref(false);
 const busy = ref(false);
 const listError = ref('');
-let page = 0;
+const removing = reactive(new Set());
+const removeErrors = reactive(new Map());
 let cursor = null;
 const seenIds = new Set();
 // 同一用户可能出现在多条关注动态中，共享关系和请求状态。
@@ -128,26 +137,43 @@ async function toggleTarget(card) {
 }
 
 async function loadMore() {
-  if (busy.value || !props.token || section.value === 'collections') return;
+  if (busy.value || !props.token || privateList.value) return;
   const version = generation;
   busy.value = true;
   listError.value = '';
   try {
-    const byCursor = usesHomeCursor(section.value);
-    const data = await api.homeList(id, section.value, byCursor ? cursor : page + 1, props.token);
+    const data = await api.homeList(id, section.value, cursor, props.token);
     if (version !== generation) return;
     for (const item of data.items) {
       if (seenIds.has(String(item.id))) continue;
       seenIds.add(String(item.id));
       items.value.push(section.value === 'activities' ? prepareActivity(item) : item);
     }
-    if (byCursor) cursor = data.hasMore ? data.nextCursor : null;
-    else page++;
+    cursor = data.hasMore ? data.nextCursor : null;
     more.value = data.hasMore;
   } catch (error) {
     if (version === generation) fail(error, listError);
   } finally {
     if (version === generation) busy.value = false;
+  }
+}
+
+async function removeReaction(articleId) {
+  if (!self.value || !reaction.value || removing.has(articleId)) return;
+  const version = generation;
+  removing.add(articleId);
+  removeErrors.delete(articleId);
+  try {
+    await reaction.value.remove(props.token, articleId, false);
+    if (version !== generation) return;
+    items.value = items.value.filter(item => item.id !== articleId);
+    if (!items.value.length && more.value) void loadMore();
+  } catch (error) {
+    if (version !== generation) return;
+    if (error.status === 401) emit('unauthorized', error.message);
+    else removeErrors.set(articleId, error.message);
+  } finally {
+    if (version === generation) removing.delete(articleId);
   }
 }
 
@@ -159,7 +185,8 @@ function resetList() {
   items.value = [];
   seenIds.clear();
   cursor = null;
-  page = 0;
+  removing.clear();
+  removeErrors.clear();
   busy.value = more.value = false;
   listError.value = '';
   void loadMore();
@@ -179,7 +206,7 @@ watch(() => props.token, () => {
   followError.value = '';
   void loadProfile();
 }, { immediate: true });
-watch([section, () => props.token], resetList, { immediate: true });
+watch([section, () => props.token, privateList], resetList, { immediate: true });
 onUnmounted(() => { active = false; generation++; });
 </script>
 
@@ -236,7 +263,19 @@ onUnmounted(() => { active = false; generation++; });
           <a v-for="(label, key) in tabs" :key="key" :href="profileUrl(id, key)"
              :aria-current="section === key ? 'page' : undefined">{{ label }}</a>
         </nav>
-        <ArticleList v-if="section === 'articles' && items.length" class="profile-articles" :articles="items" />
+        <div v-if="privateList" class="blank">收藏仅本人可见</div>
+        <ArticleList v-else-if="(section === 'articles' || reaction) && items.length" class="profile-articles" :articles="items">
+          <template #footer="{ article }">
+            <div v-if="reaction" class="reaction-meta">
+              <time :datetime="article[reaction.time]">{{ formatTime(article[reaction.time]) }} {{ reaction.label }}</time>
+              <button v-if="self" type="button" :disabled="removing.has(article.id)"
+                      :aria-label="'取消' + reaction.label + '《' + article.title + '》'" @click="removeReaction(article.id)">
+                {{ removing.has(article.id) ? '处理中…' : '取消' + reaction.label }}
+              </button>
+              <span v-if="removeErrors.has(article.id)" role="alert">{{ removeErrors.get(article.id) }}</span>
+            </div>
+          </template>
+        </ArticleList>
         <ul v-else-if="items.length">
           <li v-for="item in items" :key="item.id">
             <a v-if="people" class="person" :href="profileUrl(item.id)" @click="emit('preview', item)">
@@ -278,16 +317,11 @@ onUnmounted(() => { active = false; generation++; });
               <strong v-else>{{ item.targetTitleSnapshot }}</strong>
               <p v-if="item.contentExcerptSnapshot">{{ item.contentExcerptSnapshot }}</p>
             </article>
-            <article v-else>
-              <p>{{ item.authorNickname }} · {{ formatTime(item.likedAt) }} 点赞</p>
-              <h3><a :href="articleUrl(item.articleId || item.id)">{{ item.title }}</a></h3>
-              <p v-if="item.summary">{{ item.summary }}</p>
-            </article>
           </li>
         </ul>
         <div v-if="listError" class="feedback" role="alert">{{ listError }} <button @click="loadMore">重试</button></div>
         <div v-else-if="busy" class="feedback" role="status">正在加载…</div>
-        <div v-else-if="!items.length && !more" class="blank">
+        <div v-else-if="!privateList && !items.length && !more" class="blank">
           <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
             <circle cx="28" cy="28" r="28" fill="#f5f3ec" stroke="none"/>
             <path v-if="section === 'collections'" d="M19 15h18v26l-9-6-9 6z"/>
@@ -337,7 +371,11 @@ p { margin: 4px 0 0; font-size: 13px; color: #676b61; white-space: pre-line; }
 ul { list-style: none; margin: 0; padding: 0 30px; }
 li + li { border-top: 1px solid var(--line); }
 .person, article { padding: 20px 0; }
-article h3 { margin: 6px 0; font-size: 18px; }
+.reaction-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px;
+  margin-top: 8px; color: #64675e; font-size: 13px; }
+.reaction-meta button { padding: 5px 0; color: var(--accent); font-weight: 600; }
+.reaction-meta button:hover { text-decoration: underline; }
+.reaction-meta [role="alert"] { color: var(--accent); flex-basis: 100%; }
 .activity > strong, .activity > a { display: block; margin-top: 6px; }
 .target-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   gap: 10px; margin-top: 12px; padding: 16px; background: #faf9f6; border-radius: 12px; }

@@ -37,6 +37,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
             <span>{{ article.commentCount ?? 0 }} 评论</span>
             <span>{{ article.favoriteCount ?? 0 }} 收藏</span>
           </div>
+          <slot name="footer" :article="article" />
         </div>
         <img v-if="validAvatarUrl(article.coverImagePath)" :key="article.coverImagePath"
           :src="article.coverImagePath" class="article-cover" alt="" loading="lazy"
