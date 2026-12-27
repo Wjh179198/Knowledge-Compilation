@@ -102,4 +102,22 @@ public class ArticlePublicationService {
             return null;
         });
     }
+
+    public void syncLikeCount(long articleId) throws IOException {
+        Long count = stats.selectLikeCount(articleId);
+        if (count == null && mapper.selectById(articleId) == null) return;
+        if (count == null || count < 0) {
+            throw new IllegalStateException("文章点赞数无效 articleId=" + articleId);
+        }
+        searchIndex.updateLikeCount(Long.toString(articleId), count);
+    }
+
+    public void syncFavoriteCount(long articleId) throws IOException {
+        Long count = stats.selectFavoriteCount(articleId);
+        if (count == null && mapper.selectById(articleId) == null) return;
+        if (count == null || count < 0) {
+            throw new IllegalStateException("文章收藏数无效 articleId=" + articleId);
+        }
+        searchIndex.updateFavoriteCount(Long.toString(articleId), count);
+    }
 }

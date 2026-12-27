@@ -23,4 +23,20 @@ public class KafkaConstant {
     public static final Integer NOTIFICATION_TOPIC_PARTITION_NUM = 3;
 
     public static final Short NOTIFICATION_TOPIC_REPLICA_NUM = 1;
+
+    public static final String ARTICLE_LIKE_TOPIC_NAME = "article_like_topic";
+
+    public static final Integer ARTICLE_LIKE_TOPIC_PARTITION_NUM = 3;
+
+    public static final Short ARTICLE_LIKE_TOPIC_REPLICA_NUM = 1;
+
+    public static final String ARTICLE_LIKE_TOPIC_GROUP_NAME = "article_like_topic_group";
+
+    public static final String ARTICLE_FAVORITE_TOPIC_NAME = "article_favorite_topic";
+
+    public static final Integer ARTICLE_FAVORITE_TOPIC_PARTITION_NUM = 3;
+
+    public static final Short ARTICLE_FAVORITE_TOPIC_REPLICA_NUM = 1;
+
+    public static final String ARTICLE_FAVORITE_TOPIC_GROUP_NAME = "article_favorite_topic_group";
 }

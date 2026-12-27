@@ -44,11 +44,13 @@ import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.sort.SortOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 
@@ -99,6 +101,10 @@ public class ArticleServiceImpl implements ArticleService {
     private ThreadPoolExecutor threadPoolExecutor;
     @Autowired
     private ArticleCommentMapper articleCommentMapper;
+    @Autowired
+    private ArticleLikeMapper articleLikeMapper;
+    @Autowired
+    private ArticleFavoriteMapper articleFavoriteMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -433,6 +439,143 @@ public class ArticleServiceImpl implements ArticleService {
                 .build();
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ArticleLikeVO likeArticle(Long articleId) {
+        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        ArticleLike articleLike = ArticleLike.builder().articleId(articleId).userId(UserContext.getUserContext().getId()).createdAt(LocalDateTime.now()).build();
+        articleLikeMapper.insert(articleLike);
+        articleStatsMapper.incrementLikeCount(articleId);
+
+        ActivityEvent activityEvent = ActivityEvent.builder().actorUserId(UserContext.getUserContext().getId()).actionType(ActivityTypeEnum.ARTICLE_LIKE.code)
+                .targetId(articleId).targetType(ActivityTargetType.ARTICLE.code).articleId(articleId).visibility(1)
+                .targetTitleSnapshot(article.getTitle()).createdAt(articleLike.getCreatedAt()).build();
+        Result<Long> insertedActivity = users.insertActivity(activityEvent);
+        if (!insertedActivity.getCode().equals(200)) {
+            log.warn("动态插入失败: {}", activityEvent);
+            throw new RuntimeException("插入动态失败");
+        }
+        if (!article.getAuthorId().equals(UserContext.getUserContext().getId())) {
+            events.publishEvent(NotificationMessage.builder().eventId(insertedActivity.getData())
+                    .notificationType(NotificationTypeEnum.ARTICLE_LIKE.code)
+                    .receiverUserId(article.getAuthorId())
+                    .createdAt(articleLike.getCreatedAt()).build());
+        }
+        events.publishEvent(articleLike);
+        Long likeCount = articleStatsMapper.selectLikeCount(articleId);
+        return ArticleLikeVO.builder().articleId(articleId.toString()).liked(true).likeCount(likeCount.intValue()).build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public ArticleLikeVO unlikeArticle(Long articleId) {
+        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        Long userId = UserContext.getUserContext().getId();
+        int delete = articleLikeMapper.delete(new QueryWrapper<ArticleLike>().eq("article_id", articleId).eq("user_id", userId));
+        if (delete == 0) {
+            log.warn("取消点赞失败: {}", articleId);
+            throw new RuntimeException("取消点赞失败, 请检查文章是否已点赞");
+        }
+        articleStatsMapper.decrementLikeCount(articleId);
+        Long likeCount = articleStatsMapper.selectLikeCount(articleId);
+        users.deleteArticleActivity(userId, articleId, ActivityTypeEnum.ARTICLE_LIKE.code);
+        events.publishEvent(ArticleLike.builder().articleId(articleId).userId(userId).build());
+        return ArticleLikeVO.builder().articleId(articleId.toString()).liked(false).likeCount(likeCount.intValue()).build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public ArticleFavoriteVO favoriteArticle(Long articleId) {
+        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        Long userId = UserContext.getUserContext().getId();
+        ArticleFavorite articleFavorite = ArticleFavorite.builder().articleId(articleId).userId(userId).createdAt(LocalDateTime.now()).build();
+        try {
+            articleFavoriteMapper.insert(articleFavorite);
+        } catch (DuplicateKeyException e) {
+            // 同一用户重复收藏，只返回当前收藏数。
+            return getArticleFavoriteVO(articleId, true);
+        }
+        if (articleStatsMapper.incrementFavoriteCount(articleId) != 1) {
+            throw new RuntimeException("更新文章收藏数失败");
+        }
+
+        ActivityEvent activityEvent = ActivityEvent.builder().actorUserId(userId).actionType(ActivityTypeEnum.ARTICLE_COLLECT.code)
+                .targetId(articleId).targetType(ActivityTargetType.ARTICLE.code).articleId(articleId).visibility(0)
+                .targetTitleSnapshot(article.getTitle()).createdAt(articleFavorite.getCreatedAt()).build();
+        Result<Long> insertedActivity = users.insertActivity(activityEvent);
+        if (insertedActivity == null || !Integer.valueOf(200).equals(insertedActivity.getCode()) || insertedActivity.getData() == null) {
+            log.warn("动态插入失败: {}", activityEvent);
+            throw new RuntimeException("插入动态失败");
+        }
+        if (!article.getAuthorId().equals(userId)) {
+            events.publishEvent(NotificationMessage.builder().eventId(insertedActivity.getData())
+                    .notificationType(NotificationTypeEnum.ARTICLE_FAVORITE.code)
+                    .receiverUserId(article.getAuthorId())
+                    .createdAt(articleFavorite.getCreatedAt()).build());
+        }
+        events.publishEvent(articleFavorite);
+        return getArticleFavoriteVO(articleId, true);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public ArticleFavoriteVO unfavoriteArticle(Long articleId) {
+        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        Long userId = UserContext.getUserContext().getId();
+        int delete = articleFavoriteMapper.delete(new QueryWrapper<ArticleFavorite>().eq("article_id", articleId).eq("user_id", userId));
+        if (delete > 0) {
+            if (articleStatsMapper.decrementFavoriteCount(articleId) != 1) {
+                throw new RuntimeException("更新文章收藏数失败");
+            }
+            users.deleteArticleActivity(userId, articleId, ActivityTypeEnum.ARTICLE_COLLECT.code);
+            events.publishEvent(ArticleFavorite.builder().articleId(articleId).userId(userId).build());
+        }
+        return getArticleFavoriteVO(articleId, false);
+    }
+
+    private ArticleFavoriteVO getArticleFavoriteVO(Long articleId, boolean favorited) {
+        Long favoriteCount = articleStatsMapper.selectFavoriteCount(articleId);
+        if (favoriteCount == null) {
+            throw new RuntimeException("文章收藏数不存在");
+        }
+        return ArticleFavoriteVO.builder().articleId(articleId.toString()).favorited(favorited).favoriteCount(Math.toIntExact(favoriteCount)).build();
+    }
+
+    @Override
+    public ArticleReactionVO getArticleReactions(Long articleId) {
+        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        boolean liked = articleLikeMapper.selectCount(new QueryWrapper<ArticleLike>().eq("article_id", articleId).eq("user_id", UserContext.getUserContext().getId())) > 0;
+        boolean favorited = articleFavoriteMapper.selectCount(new QueryWrapper<ArticleFavorite>().eq("article_id", articleId).eq("user_id", UserContext.getUserContext().getId())) > 0;
+        ArticleStats articleStats = articleStatsMapper.selectOne(new QueryWrapper<ArticleStats>().eq("article_id", articleId));
+        return ArticleReactionVO.builder()
+                .articleId(articleId.toString())
+                .liked(liked)
+                .likeCount(articleStats.getLikeCount())
+                .favorited(favorited)
+                .favoriteCount(articleStats.getFavoriteCount())
+                .build();
+    }
+
     static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {
         SearchSourceBuilder source = new SearchSourceBuilder()
                 .query(QueryBuilders.termQuery("authorId", Long.toString(authorId)))
@@ -594,6 +737,21 @@ public class ArticleServiceImpl implements ArticleService {
                         comment.getArticleId().toString(), comment.getId().toString())
                 .addCallback(result -> {}, error -> log.error("评论消息发送失败 articleId={} commentId={}",
                         comment.getArticleId(), comment.getId(), error));
+    }
+
+    @TransactionalEventListener
+    public void sendArticleLike(ArticleLike articleLike) {
+        String articleId = articleLike.getArticleId().toString();
+        kafkaTemplate.send(KafkaConstant.ARTICLE_LIKE_TOPIC_NAME, articleId, articleId)
+                .addCallback(result -> {}, error -> log.error("文章点赞消息发送失败 articleId={}", articleId, error));
+    }
+
+    // 收藏和取消收藏提交后，同一篇文章使用相同的分区键。
+    @TransactionalEventListener
+    public void sendArticleFavorite(ArticleFavorite articleFavorite) {
+        String articleId = articleFavorite.getArticleId().toString();
+        kafkaTemplate.send(KafkaConstant.ARTICLE_FAVORITE_TOPIC_NAME, articleId, articleId)
+                .addCallback(result -> {}, error -> log.error("文章收藏消息发送失败 articleId={}", articleId, error));
     }
 
     // 通知提交后再通知消费者

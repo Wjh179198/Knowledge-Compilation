@@ -7,6 +7,7 @@ import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
 import com.wjh.knowledge.compilation.article.vo.*;
 import lombok.Getter;
+import org.aspectj.lang.annotation.DeclareError;
 import org.springframework.http.ResponseEntity;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import lombok.extern.slf4j.Slf4j;
@@ -221,6 +222,81 @@ public class ArticleController {
             return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
         } catch (Exception e) {
             log.error("读取评论失败 articleId={}", articleId, e);
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @PutMapping("/{articleId}/like")
+    public Result<ArticleLikeVO> likeArticle(@PathVariable("articleId") Long articleId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleLikeVO articleLikeVO = articleService.likeArticle(articleId);
+            return Result.success(articleLikeVO, "点赞成功");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @DeleteMapping("/{articleId}/like")
+    public Result<ArticleLikeVO> unlikeArticle(@PathVariable("articleId") Long articleId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleLikeVO articleLikeVO = articleService.unlikeArticle(articleId);
+            return Result.success(articleLikeVO, "取消点赞成功");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @PutMapping("/{articleId}/favorite")
+    public Result<ArticleFavoriteVO> favoriteArticle(@PathVariable("articleId") Long articleId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleFavoriteVO articleFavoriteVO = articleService.favoriteArticle(articleId);
+            return Result.success(articleFavoriteVO, "收藏成功");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @DeleteMapping("/{articleId}/favorite")
+    public Result<ArticleFavoriteVO> unfavoriteArticle(@PathVariable("articleId") Long articleId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleFavoriteVO articleFavoriteVO = articleService.unfavoriteArticle(articleId);
+            return Result.success(articleFavoriteVO, "取消收藏成功");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @GetMapping("/{articleId}/reactions")
+    public Result<ArticleReactionVO> getArticleReactions(@PathVariable("articleId") Long articleId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleReactionVO articleReactionVO = articleService.getArticleReactions(articleId);
+            return Result.success(articleReactionVO, "获取文章点赞信息成功");
+        } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }

@@ -30,6 +30,10 @@ public interface UserAudienceClient {
     @PostMapping("/internal/users/addActivity")
     Result<Long> insertActivity (@RequestBody ActivityEvent activityEvent);
 
+    @DeleteMapping("/internal/users/{userId}/articles/{articleId}/activities/{actionType}")
+    void deleteArticleActivity(@PathVariable("userId") long userId, @PathVariable("articleId") long articleId,
+                               @PathVariable("actionType") int actionType);
+
     @GetMapping("/internal/users/{userId}/info")
     Result<UserAccountVO> getUserInfo(@PathVariable("userId") Long userId);
 }

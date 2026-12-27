@@ -36,4 +36,18 @@ public class ArticleListenerService {
         // 包括文章已删除、已经消费两种情况。事务提交失败时不会执行到这里。
         acknowledgment.acknowledge();
     }
+
+    @KafkaListener(topics = KafkaConstant.ARTICLE_LIKE_TOPIC_NAME, groupId = KafkaConstant.ARTICLE_LIKE_TOPIC_GROUP_NAME)
+    public void listenArticleLike(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
+        String articleId = record.value();
+        publications.syncLikeCount(Long.parseLong(articleId));
+        acknowledgment.acknowledge();
+    }
+
+    @KafkaListener(topics = KafkaConstant.ARTICLE_FAVORITE_TOPIC_NAME, groupId = KafkaConstant.ARTICLE_FAVORITE_TOPIC_GROUP_NAME)
+    public void listenArticleFavorite(ConsumerRecord<String, String> record, Acknowledgment acknowledgment) throws IOException {
+        String articleId = record.value();
+        publications.syncFavoriteCount(Long.parseLong(articleId));
+        acknowledgment.acknowledge();
+    }
 }

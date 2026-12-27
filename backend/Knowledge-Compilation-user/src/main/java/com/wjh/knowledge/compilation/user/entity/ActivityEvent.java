@@ -40,6 +40,10 @@ public class ActivityEvent implements Serializable {
 
     private Integer visibility;
 
+    @Builder.Default
+    @TableField("is_deleted")
+    private Integer isDeleted = 0;
+
     @TableField("target_title_snapshot")
     private String targetTitleSnapshot;
 

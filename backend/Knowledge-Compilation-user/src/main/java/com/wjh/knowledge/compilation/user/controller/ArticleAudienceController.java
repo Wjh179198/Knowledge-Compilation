@@ -3,6 +3,8 @@ package com.wjh.knowledge.compilation.user.controller;
 import com.wjh.knowledge.compilation.user.dto.ArticleAudiencePage;
 import com.wjh.knowledge.compilation.user.entity.ActivityEvent;
 import com.wjh.knowledge.compilation.user.entity.UserAccount;
+import com.wjh.knowledge.compilation.user.enums.ActivityTargetType;
+import com.wjh.knowledge.compilation.user.enums.ActivityTypeEnum;
 import com.wjh.knowledge.compilation.user.mapper.ActivityEventMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
@@ -92,8 +94,19 @@ public class ArticleAudienceController {
 
     @PostMapping("/internal/users/addActivity")
     public Result<Long> insertActivity (@RequestBody ActivityEvent activityEvent) {
+        activityEvent.setIsDeleted(0);
         activityEventMapper.insert(activityEvent);
         return Result.success(activityEvent.getId(), "动态添加成功");
+    }
+
+    @DeleteMapping("/internal/users/{userId}/articles/{articleId}/activities/{actionType}")
+    public void deleteArticleActivity(@PathVariable("userId") long userId, @PathVariable("articleId") long articleId,
+                                      @PathVariable("actionType") int actionType) {
+        if (userId <= 0 || articleId <= 0 || (actionType != ActivityTypeEnum.ARTICLE_LIKE.code
+                && actionType != ActivityTypeEnum.ARTICLE_COLLECT.code)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文章动态参数无效");
+        }
+        activityEventMapper.markDeleted(userId, actionType, ActivityTargetType.ARTICLE.code, articleId);
     }
 
     @GetMapping("/internal/users/{userId}/info")

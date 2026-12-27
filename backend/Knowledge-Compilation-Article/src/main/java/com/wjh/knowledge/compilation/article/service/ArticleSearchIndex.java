@@ -42,4 +42,14 @@ public class ArticleSearchIndex {
             if (e.status() != RestStatus.CONFLICT) throw e;
         }
     }
+
+    public void updateLikeCount(String articleId, Long count) throws IOException {
+        restHighLevelClient.update(new UpdateRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME, "_doc", articleId)
+                .doc("likeCount", count).retryOnConflict(3), RequestOptions.DEFAULT);
+    }
+
+    public void updateFavoriteCount(String articleId, Long count) throws IOException {
+        restHighLevelClient.update(new UpdateRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME, "_doc", articleId)
+                .doc("favoriteCount", count).retryOnConflict(3), RequestOptions.DEFAULT);
+    }
 }

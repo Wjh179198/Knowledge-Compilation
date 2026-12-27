@@ -27,4 +27,14 @@ public interface ArticleService {
     PostCommentVO postComment(Long articleId, ArticleCommentDTO articleCommentDTO);
 
     CommentFeedVO getArticleComments(Long articleId, Integer size, String cursor, Long rootCommentId);
+
+    ArticleLikeVO likeArticle(Long articleId);
+
+    ArticleLikeVO unlikeArticle(Long articleId);
+
+    ArticleFavoriteVO favoriteArticle(Long articleId);
+
+    ArticleFavoriteVO unfavoriteArticle(Long articleId);
+
+    ArticleReactionVO getArticleReactions(Long articleId);
 }

@@ -3,7 +3,6 @@ package com.wjh.knowledge.compilation.user.service.impl;
 import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.wjh.knowledge.compilation.user.client.ArticleClient;
 import com.wjh.knowledge.compilation.user.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
@@ -346,11 +345,7 @@ public class UserServiceImpl implements UserService {
                 .eq("follower_id", viewerId).eq("followee_id", userId));
         if (deleted > 0) {
             changeCounts(viewerId, userId, -1);
-            // 通知可能已经入库，也可能仍在 Kafka 中。保留被引用的动态，只从主页隐藏。
-            activityEventMapper.update(null, new UpdateWrapper<ActivityEvent>()
-                    .eq("actor_user_id", viewerId).eq("target_id", userId)
-                    .eq("action_type", ActivityTypeEnum.USER_FOLLOW.code)
-                    .eq("visibility", 1).set("visibility", 0));
+            activityEventMapper.markDeleted(viewerId, ActivityTypeEnum.USER_FOLLOW.code, ActivityTargetType.USER.code, userId);
             sendFollowAfterCommit(viewerId, userId, "0");
         }
         return followResponse(viewerId, userId, false);
@@ -577,15 +572,12 @@ public class UserServiceImpl implements UserService {
 
         LambdaQueryWrapper<ActivityEvent> lambdaQueryWrapper = new LambdaQueryWrapper<>();
         lambdaQueryWrapper.eq(ActivityEvent::getActorUserId, userId)
+                .eq(ActivityEvent::getIsDeleted, 0)
                 .lt(cursor != null, ActivityEvent::getId, cursor)
                 .orderByDesc(ActivityEvent::getId)
                 .last("LIMIT " + (size + 1));
 
-        // 取关后隐藏自己的历史关注动态，其他私密动态（如收藏）仍仅本人可见。
-        if (UserContext.getUserContext().getId().equals(userId)) {
-            lambdaQueryWrapper.and(q -> q.ne(ActivityEvent::getActionType, ActivityTypeEnum.USER_FOLLOW.code)
-                    .or().eq(ActivityEvent::getVisibility, 1));
-        } else {
+        if (!UserContext.getUserContext().getId().equals(userId)) {
             lambdaQueryWrapper.eq(ActivityEvent::getVisibility, 1);
         }
 
@@ -678,6 +670,7 @@ public class UserServiceImpl implements UserService {
             next = last.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() + ":" + last.getId();
         }
         Set<Long> eventIds = rows.stream().map(Notification::getEventId).collect(Collectors.toSet());
+        // 历史通知按事件 ID 还原当时的内容，取消操作仅从动态列表中移除该事件。
         Map<Long, ActivityEvent> events = eventIds.isEmpty() ? Collections.emptyMap() :
                 activityEventMapper.selectBatchIds(eventIds).stream().collect(Collectors.toMap(ActivityEvent::getId, e -> e));
         Set<Long> actors = events.values().stream().map(ActivityEvent::getActorUserId)
