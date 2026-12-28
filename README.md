@@ -27,7 +27,7 @@ Knowledge-Compilation/
 │   ├── Knowledge-Compilation-user/     账号、关系、动态、通知、图片上传
 │   └── Knowledge-Compilation-Article/  文章、评论、互动、搜索与关注流
 ├── frontend/                         Vue 单页应用与前端测试
-├── database/                         MySQL 建表、迁移、回填及 ES 索引脚本
+├── database/                         用户库与文章库建表脚本、ES 索引脚本
 └── docs/                             接口约定与请求示例
 ```
 
@@ -76,38 +76,20 @@ flowchart LR
 
 ### 2. 初始化 MySQL
 
-在 MySQL 命令行中切换到空库后导入[建表脚本](database/knowledge_compilation.sql)。启动客户端时使用 UTF-8 编码，并确保当前目录为仓库根目录。
+User 和 Article 各使用一个独立数据库。脚本包含建库、选库、建表、索引和约束，可分别在空库环境执行，不依赖跨库外键。
+
+| 服务 | 数据库与建表脚本 | 数据表 |
+| --- | --- | --- |
+| Article | [`knowledge_compilation_article`](database/knowledge_compilation_article.sql) | `article`、`article_content`、`article_body_image`、`article_stats`、`article_comment`、`comment_like`、`article_like`、`article_favorite` |
+| User | [`knowledge_compilation_user`](database/knowledge_compilation_user.sql) | `user_account`、`user_stats`、`user_follow`、`user_follow_event`、`activity_event`、`notification` |
+
+如果两个库位于同一个 MySQL 实例，在仓库根目录启动 `mysql --default-character-set=utf8mb4 -u root -p`，登录后运行[初始化入口](database/knowledge_compilation.sql)。
 
 ```sql
-CREATE DATABASE knowledge_compilation
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE knowledge_compilation;
 SOURCE database/knowledge_compilation.sql;
 ```
 
-**当前建表脚本还缺少评论实体使用的四个字段。** 对用该脚本新建且尚无评论数据的库，确认缺列后执行以下补充 SQL。字段名 `author_avatarUrl` 与当前 Java 映射一致。
-
-```sql
-ALTER TABLE article_comment
-  ADD COLUMN author_nickname VARCHAR(64) NULL,
-  ADD COLUMN author_avatarUrl VARCHAR(512) NULL,
-  ADD COLUMN reply_to_user_nickname VARCHAR(64) NULL,
-  ADD COLUMN reply_count BIGINT UNSIGNED NOT NULL DEFAULT 0;
-```
-
-再执行 `SHOW COLUMNS FROM activity_event LIKE 'is_deleted';` 检查动态表。若使用较早的脚本初始化**空库**且缺少该列，可执行以下语句。
-
-```sql
-ALTER TABLE activity_event
-  ADD COLUMN is_deleted TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER visibility,
-  ADD CONSTRAINT ck_activity_deleted CHECK (is_deleted IN (0, 1)),
-  ADD INDEX idx_activity_actor_deleted_id (actor_user_id, is_deleted, id DESC),
-  ADD INDEX idx_activity_action_target (actor_user_id, action_type, target_type, target_id, is_deleted);
-```
-
-已有数据库先备份并核对表结构。旧库缺少 `activity_event.is_deleted` 时，使用 `database/migrate_activity_event_is_deleted.sql` 迁移历史动态。该脚本还会根据当前关系回填删除标记，执行前暂停关注、点赞和收藏写入。若检出版本缺少脚本，先取得对应版本的迁移文件。已有评论的数据库还需按历史数据回填昵称、头像和根评论回复数。
-
-`database/migrate_*.sql` 用于特定旧版本升级。新建库无需逐个执行。需要补齐历史大 V 文章和关注关系时，可按[回填脚本](database/backfill_verified_feed.sql)中的说明生成并核对 Redis 命令。
+使用图形化客户端或不同实例时，直接运行上表中对应的 SQL 文件。`SOURCE` 是 MySQL 命令行客户端指令。
 
 ### 3. 创建 Elasticsearch 索引
 
@@ -146,7 +128,7 @@ knowledge-compilation-user:
   datasource:
     host: 127.0.0.1
     port: 3306
-    database: knowledge_compilation
+    database: knowledge_compilation_user
     username: ${KC_DB_USER}
     password: ${KC_DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -185,7 +167,7 @@ knowledge-compilation-user:
     bucket-name: ${KC_OSS_BUCKET:}
 ```
 
-配置 [Article 模块](backend/Knowledge-Compilation-Article/src/main/resources/application.yaml)时，将上面示例复制到该模块的 `application-dev.yaml`，把顶层键改为 `knowledge-compilation-article`，移除 `sms` 和 `alioss` 两段。两个服务应连接相同的业务库、Redis、Kafka 和 ES。
+配置 [Article 模块](backend/Knowledge-Compilation-Article/src/main/resources/application.yaml)时，将上面示例复制到该模块的 `application-dev.yaml`，把顶层键改为 `knowledge-compilation-article`，将 `datasource.database` 改为 `knowledge_compilation_article`，移除 `sms` 和 `alioss` 两段。两个服务共用 Redis、Kafka 和 ES。
 
 #### Gateway
 
@@ -297,6 +279,6 @@ mvn -f backend/pom.xml test
 | 网关返回 503 | 检查 Nacos 中的服务名、实例健康状态和网关路由，确认 Redis 可用 |
 | 登录后仍返回 401 | 检查 Bearer 请求头，以及网关和 User 服务使用的 Redis 实例、库号与会话有效期 |
 | 文章详情可读但搜索不到 | 检查 `article_publish_topic` 的消费情况、ES 索引名称和字段类型 |
-| 评论接口报 `Unknown column` | 对照初始化步骤和 `ArticleComment` 实体核对四个补充字段 |
+| 评论接口报 `Unknown column` | 确认 Article 连接到 `knowledge_compilation_article`，核对 `article_comment` 的列名与 `ArticleComment` 映射 |
 | 主页列表翻页异常 | 关注、粉丝列表的 `cursor` 与前端 `nextCursor` 尚未统一。点赞和收藏列表的分页数量与游标取值也需核对 |
 | Maven 测试编译失败 | 网关的启动测试引用了 JUnit Jupiter，现有测试依赖主要使用 JUnit 4。文章详情测试的模拟方法也需与当前实现同步 |
