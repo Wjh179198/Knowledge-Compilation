@@ -11,7 +11,7 @@ public class UserSearchFollowVO {
 
     private List<UserAccount> items;
 
-    private String cursor;
+    private String nextCursor;
 
     private Boolean hasMore;
 

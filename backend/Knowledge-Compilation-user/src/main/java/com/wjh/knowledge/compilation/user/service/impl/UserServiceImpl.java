@@ -482,7 +482,7 @@ public class UserServiceImpl implements UserService {
     public UserSearchFollowVO getFollowing(Long userId, Long cursor, Integer size) {
         UserAccount userAccount = userAccountMapper.selectById(userId);
         if (userAccount == null) {
-            return UserSearchFollowVO.builder().items(Collections.emptyList()).hasMore(false).cursor(null).build();
+            return UserSearchFollowVO.builder().items(Collections.emptyList()).hasMore(false).nextCursor(null).build();
         }
         size = Math.min(size, MAX_PAGE_SIZE);
 
@@ -496,7 +496,7 @@ public class UserServiceImpl implements UserService {
         boolean hasMore = userFollows.size() > size;
 
         if (hasMore) {
-            userFollows.subList(0, size);
+            userFollows.remove(userFollows.size() - 1);
         }
 
         String nextCursor = hasMore ? String.valueOf(userFollows.get(userFollows.size() - 1).getId()) : null;
@@ -516,7 +516,7 @@ public class UserServiceImpl implements UserService {
         return UserSearchFollowVO.builder()
                 .items(items)
                 .hasMore(hasMore)
-                .cursor(nextCursor)
+                .nextCursor(nextCursor)
                 .build();
     }
 
@@ -524,7 +524,7 @@ public class UserServiceImpl implements UserService {
     public UserSearchFollowVO getFollowers(Long userId, Long cursor, Integer size) {
         UserAccount userAccount = userAccountMapper.selectById(userId);
         if (userAccount == null) {
-            return UserSearchFollowVO.builder().items(Collections.emptyList()).hasMore(false).cursor(null).build();
+            return UserSearchFollowVO.builder().items(Collections.emptyList()).hasMore(false).nextCursor(null).build();
         }
         size = Math.min(size, MAX_PAGE_SIZE);
 
@@ -558,7 +558,7 @@ public class UserServiceImpl implements UserService {
         return UserSearchFollowVO.builder()
                 .items(items)
                 .hasMore(hasMore)
-                .cursor(nextCursor)
+                .nextCursor(nextCursor)
                 .build();
     }
 

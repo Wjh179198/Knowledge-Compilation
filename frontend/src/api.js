@@ -232,7 +232,7 @@ export function createApi(fetcher = globalThis.fetch) {
       if (['articles', 'collections', 'liked-articles'].includes(section)) {
         const author = section === 'articles';
         const path = author ? `/author/${encodeURIComponent(id)}` : `/${encodeURIComponent(id)}/${section}`;
-        const data = await articlePage(path, query, token, 'GET', author ? ARTICLE_BASE : BASE);
+        const data = await articlePage(path, query, token, 'GET');
         if (author && data.items.some(item => item.authorId !== String(id))) {
           throw new ApiError('文章作者与当前主页不一致。');
         }

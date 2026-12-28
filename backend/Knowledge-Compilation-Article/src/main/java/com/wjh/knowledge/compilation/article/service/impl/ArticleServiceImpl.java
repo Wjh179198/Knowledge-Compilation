@@ -449,7 +449,11 @@ public class ArticleServiceImpl implements ArticleService {
             throw new RuntimeException("文章不存在");
         }
         ArticleLike articleLike = ArticleLike.builder().articleId(articleId).userId(UserContext.getUserContext().getId()).createdAt(LocalDateTime.now()).build();
-        articleLikeMapper.insert(articleLike);
+        try {
+            articleLikeMapper.insert(articleLike);
+        } catch (DuplicateKeyException e) {
+            throw new RuntimeException("请勿重复点赞");
+        }
         articleStatsMapper.incrementLikeCount(articleId);
 
         ActivityEvent activityEvent = ActivityEvent.builder().actorUserId(UserContext.getUserContext().getId()).actionType(ActivityTypeEnum.ARTICLE_LIKE.code)
@@ -591,8 +595,9 @@ public class ArticleServiceImpl implements ArticleService {
         if (StringUtils.isNotBlank(cursor)) {
             lambdaQueryWrapper.lt(ArticleFavorite::getId, Long.valueOf(cursor));
         }
+        lambdaQueryWrapper.isNotNull(ArticleFavorite::getArticleId);
         lambdaQueryWrapper.orderByDesc(ArticleFavorite::getId);
-        lambdaQueryWrapper.last("limit " + size + 1);
+        lambdaQueryWrapper.last("limit " + (size + 1));
         List<ArticleFavorite> articleFavorites = articleFavoriteMapper.selectList(lambdaQueryWrapper);
         ArticleFeedVO articleFeedVO = new ArticleFeedVO();
         if (articleFavorites.isEmpty()) {
@@ -600,17 +605,17 @@ public class ArticleServiceImpl implements ArticleService {
             articleFeedVO.setHasMore(false);
             return articleFeedVO;
         }
+        boolean hasMore = articleFavorites.size() > size;
+        if (hasMore) {
+            articleFavorites.remove(articleFavorites.size() - 1);
+        }
         List<String> articleIdList = articleFavorites.stream().filter(articleFavorite -> articleFavorite.getArticleId() != null)
                 .map(articleFavorite -> articleFavorite.getArticleId().toString()).collect(Collectors.toList());
         if (articleIdList.isEmpty()) {
             return articleFeedVO;
         }
-        boolean hasMore = articleIdList.size() > size;
-        if (hasMore) {
-            articleIdList.remove(articleIdList.size() - 1);
-        }
         List<ArticleToElasticsearchVO> articleToElasticsearchVOList = loadFeedDocuments(articleIdList);
-        String nextCursor = hasMore ? String.valueOf(articleIdList.get(articleIdList.size() - 1)) : null;
+        String nextCursor = hasMore ? String.valueOf(articleFavorites.get(articleFavorites.size() - 1)) : null;
         articleFeedVO.setItems(articleToElasticsearchVOList);
         articleFeedVO.setHasMore(hasMore);
         articleFeedVO.setNextCursor(nextCursor);
@@ -627,8 +632,9 @@ public class ArticleServiceImpl implements ArticleService {
         if (StringUtils.isNotBlank(cursor)) {
             lambdaQueryWrapper.lt(ArticleLike::getId, Long.valueOf(cursor));
         }
+        lambdaQueryWrapper.isNotNull(ArticleLike::getArticleId);
         lambdaQueryWrapper.orderByDesc(ArticleLike::getId);
-        lambdaQueryWrapper.last("limit " + size + 1);
+        lambdaQueryWrapper.last("limit " + (size + 1));
         List<ArticleLike> articleLikeList = articleLikeMapper.selectList(lambdaQueryWrapper);
         ArticleFeedVO articleFeedVO = new ArticleFeedVO();
         if (articleLikeList.isEmpty()) {
@@ -636,17 +642,17 @@ public class ArticleServiceImpl implements ArticleService {
             articleFeedVO.setHasMore(false);
             return articleFeedVO;
         }
+        boolean hasMore = articleLikeList.size() > size;
+        if (hasMore) {
+            articleLikeList.remove(articleLikeList.size() - 1);
+        }
         List<String> articleIdList = articleLikeList.stream().filter(articleLike -> articleLike.getArticleId() != null)
                 .map(articleLike -> articleLike.getArticleId().toString()).collect(Collectors.toList());
         if (articleIdList.isEmpty()) {
             return articleFeedVO;
         }
-        boolean hasMore = articleIdList.size() > size;
-        if (hasMore) {
-            articleIdList.remove(articleIdList.size() - 1);
-        }
         List<ArticleToElasticsearchVO> articleToElasticsearchVOList = loadFeedDocuments(articleIdList);
-        String nextCursor = hasMore ? String.valueOf(articleIdList.get(articleIdList.size() - 1)) : null;
+        String nextCursor = hasMore ? String.valueOf(articleLikeList.get(articleLikeList.size() - 1)) : null;
         articleFeedVO.setItems(articleToElasticsearchVOList);
         articleFeedVO.setHasMore(hasMore);
         articleFeedVO.setNextCursor(nextCursor);
