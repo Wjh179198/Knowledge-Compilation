@@ -37,4 +37,8 @@ public interface ArticleService {
     ArticleFavoriteVO unfavoriteArticle(Long articleId);
 
     ArticleReactionVO getArticleReactions(Long articleId);
+
+    ArticleFeedVO getArticleCollections(Long userId, Integer size, String cursor) throws IOException;
+
+    ArticleFeedVO getArticleLikedArticles(Long userId, Integer size, String cursor) throws IOException;
 }

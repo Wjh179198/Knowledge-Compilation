@@ -1,6 +1,7 @@
 package com.wjh.knowledge.compilation.article.service.impl;
 
 import com.alibaba.fastjson.JSON;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.wjh.knowledge.compilation.article.client.UserAudienceClient;
 import com.wjh.knowledge.compilation.article.constant.ElasticsearchConstant;
@@ -574,6 +575,82 @@ public class ArticleServiceImpl implements ArticleService {
                 .favorited(favorited)
                 .favoriteCount(articleStats.getFavoriteCount())
                 .build();
+    }
+
+    @Override
+    public ArticleFeedVO getArticleCollections(Long userId, Integer size, String cursor) throws IOException {
+        Long currentUserId = UserContext.getUserContext().getId();
+        if (!userId.equals(currentUserId)) {
+            throw new IllegalArgumentException("无权限访问");
+        }
+        if (size == null || size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("分页大小无效");
+        }
+        LambdaQueryWrapper<ArticleFavorite> lambdaQueryWrapper = new LambdaQueryWrapper<>();
+        lambdaQueryWrapper.eq(ArticleFavorite::getUserId, userId);
+        if (StringUtils.isNotBlank(cursor)) {
+            lambdaQueryWrapper.lt(ArticleFavorite::getId, Long.valueOf(cursor));
+        }
+        lambdaQueryWrapper.orderByDesc(ArticleFavorite::getId);
+        lambdaQueryWrapper.last("limit " + size + 1);
+        List<ArticleFavorite> articleFavorites = articleFavoriteMapper.selectList(lambdaQueryWrapper);
+        ArticleFeedVO articleFeedVO = new ArticleFeedVO();
+        if (articleFavorites.isEmpty()) {
+            articleFeedVO.setItems(Collections.emptyList());
+            articleFeedVO.setHasMore(false);
+            return articleFeedVO;
+        }
+        List<String> articleIdList = articleFavorites.stream().filter(articleFavorite -> articleFavorite.getArticleId() != null)
+                .map(articleFavorite -> articleFavorite.getArticleId().toString()).collect(Collectors.toList());
+        if (articleIdList.isEmpty()) {
+            return articleFeedVO;
+        }
+        boolean hasMore = articleIdList.size() > size;
+        if (hasMore) {
+            articleIdList.remove(articleIdList.size() - 1);
+        }
+        List<ArticleToElasticsearchVO> articleToElasticsearchVOList = loadFeedDocuments(articleIdList);
+        String nextCursor = hasMore ? String.valueOf(articleIdList.get(articleIdList.size() - 1)) : null;
+        articleFeedVO.setItems(articleToElasticsearchVOList);
+        articleFeedVO.setHasMore(hasMore);
+        articleFeedVO.setNextCursor(nextCursor);
+        return articleFeedVO;
+    }
+
+    @Override
+    public ArticleFeedVO getArticleLikedArticles(Long userId, Integer size, String cursor) throws IOException {
+        if (size == null || size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("分页大小无效");
+        }
+        LambdaQueryWrapper<ArticleLike> lambdaQueryWrapper = new LambdaQueryWrapper<>();
+        lambdaQueryWrapper.eq(ArticleLike::getUserId, userId);
+        if (StringUtils.isNotBlank(cursor)) {
+            lambdaQueryWrapper.lt(ArticleLike::getId, Long.valueOf(cursor));
+        }
+        lambdaQueryWrapper.orderByDesc(ArticleLike::getId);
+        lambdaQueryWrapper.last("limit " + size + 1);
+        List<ArticleLike> articleLikeList = articleLikeMapper.selectList(lambdaQueryWrapper);
+        ArticleFeedVO articleFeedVO = new ArticleFeedVO();
+        if (articleLikeList.isEmpty()) {
+            articleFeedVO.setItems(Collections.emptyList());
+            articleFeedVO.setHasMore(false);
+            return articleFeedVO;
+        }
+        List<String> articleIdList = articleLikeList.stream().filter(articleLike -> articleLike.getArticleId() != null)
+                .map(articleLike -> articleLike.getArticleId().toString()).collect(Collectors.toList());
+        if (articleIdList.isEmpty()) {
+            return articleFeedVO;
+        }
+        boolean hasMore = articleIdList.size() > size;
+        if (hasMore) {
+            articleIdList.remove(articleIdList.size() - 1);
+        }
+        List<ArticleToElasticsearchVO> articleToElasticsearchVOList = loadFeedDocuments(articleIdList);
+        String nextCursor = hasMore ? String.valueOf(articleIdList.get(articleIdList.size() - 1)) : null;
+        articleFeedVO.setItems(articleToElasticsearchVOList);
+        articleFeedVO.setHasMore(hasMore);
+        articleFeedVO.setNextCursor(nextCursor);
+        return articleFeedVO;
     }
 
     static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {

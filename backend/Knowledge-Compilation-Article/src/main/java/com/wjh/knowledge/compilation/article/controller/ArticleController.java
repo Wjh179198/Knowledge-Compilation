@@ -6,8 +6,6 @@ import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
 import com.wjh.knowledge.compilation.article.result.Result;
 import com.wjh.knowledge.compilation.article.service.ArticleService;
 import com.wjh.knowledge.compilation.article.vo.*;
-import lombok.Getter;
-import org.aspectj.lang.annotation.DeclareError;
 import org.springframework.http.ResponseEntity;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import lombok.extern.slf4j.Slf4j;
@@ -226,6 +224,11 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 点赞文章
+      * @param articleId 文章ID
+      * @return 点赞结果
+     */
     @PutMapping("/{articleId}/like")
     public Result<ArticleLikeVO> likeArticle(@PathVariable("articleId") Long articleId) {
         if (UserContext.getUserContext() == null) {
@@ -241,6 +244,11 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 取消点赞文章
+      * @param articleId 文章ID
+      * @return 取消点赞结果
+     */
     @DeleteMapping("/{articleId}/like")
     public Result<ArticleLikeVO> unlikeArticle(@PathVariable("articleId") Long articleId) {
         if (UserContext.getUserContext() == null) {
@@ -256,6 +264,11 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 收藏文章
+      * @param articleId 文章ID
+      * @return 收藏文章结果
+     */
     @PutMapping("/{articleId}/favorite")
     public Result<ArticleFavoriteVO> favoriteArticle(@PathVariable("articleId") Long articleId) {
         if (UserContext.getUserContext() == null) {
@@ -271,6 +284,11 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 取消收藏文章
+      * @param articleId 文章ID
+      * @return 取消收藏文章结果
+     */
     @DeleteMapping("/{articleId}/favorite")
     public Result<ArticleFavoriteVO> unfavoriteArticle(@PathVariable("articleId") Long articleId) {
         if (UserContext.getUserContext() == null) {
@@ -295,6 +313,54 @@ public class ArticleController {
             ArticleReactionVO articleReactionVO = articleService.getArticleReactions(articleId);
             return Result.success(articleReactionVO, "获取文章点赞信息成功");
         } catch (RuntimeException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    /**
+     * 获取文章收藏信息
+     * @param userId 用户ID
+     * @param size 分页大小
+     * @param cursor 分页游标
+     * @return 文章收藏信息
+     */
+    @GetMapping("/{userId}/collections")
+    public Result<ArticleFeedVO> getArticleCollections(@PathVariable("userId") Long userId, @RequestParam Integer size, @RequestParam(required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleFeedVO articleFeedVO = articleService.getArticleCollections(userId, size, cursor);
+            return Result.success(articleFeedVO, "获取文章收藏信息成功");
+        } catch (IOException e) {
+            return Result.error("获取文章收藏信息失败，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    /**
+     * 获取文章点赞信息
+     * @param userId 用户ID
+     * @param size 分页大小
+     * @param cursor 分页游标
+     * @return 文章点赞信息
+     */
+    @GetMapping("/{userId}/liked-articles")
+    public Result<ArticleFeedVO> getArticleLikedArticles(@PathVariable("userId") Long userId, @RequestParam Integer size, @RequestParam(required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleFeedVO articleFeedVO = articleService.getArticleLikedArticles(userId, size, cursor);
+            return Result.success(articleFeedVO, "获取文章点赞信息成功");
+        } catch (IOException e) {
+            return Result.error("获取文章点赞信息失败，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
+        } catch (IllegalArgumentException e) {
             return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
         } catch (Exception e) {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
