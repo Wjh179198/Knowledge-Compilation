@@ -28,8 +28,8 @@ const tabs = computed(() => ({
 }));
 const privateList = computed(() => section.value === 'collections' && !self.value);
 const reaction = computed(() => {
-  if (section.value === 'collections') return { label: '收藏', time: 'favoritedAt', remove: api.setArticleFavorite };
-  if (section.value === 'liked-articles') return { label: '点赞', time: 'likedAt', remove: api.setArticleLike };
+  if (section.value === 'collections') return { label: '收藏', remove: api.setArticleFavorite };
+  if (section.value === 'liked-articles') return { label: '点赞', remove: api.setArticleLike };
   return null;
 });
 const home = ref(null);
@@ -266,9 +266,8 @@ onUnmounted(() => { active = false; generation++; });
         <div v-if="privateList" class="blank">收藏仅本人可见</div>
         <ArticleList v-else-if="(section === 'articles' || reaction) && items.length" class="profile-articles" :articles="items">
           <template #footer="{ article }">
-            <div v-if="reaction" class="reaction-meta">
-              <time :datetime="article[reaction.time]">{{ formatTime(article[reaction.time]) }} {{ reaction.label }}</time>
-              <button v-if="self" type="button" :disabled="removing.has(article.id)"
+            <div v-if="reaction && self" class="reaction-meta">
+              <button type="button" :disabled="removing.has(article.id)"
                       :aria-label="'取消' + reaction.label + '《' + article.title + '》'" @click="removeReaction(article.id)">
                 {{ removing.has(article.id) ? '处理中…' : '取消' + reaction.label }}
               </button>

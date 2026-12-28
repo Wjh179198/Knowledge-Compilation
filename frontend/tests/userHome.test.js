@@ -55,34 +55,33 @@ test('还有数据时拒绝缺失、非字符串和未向前推进的游标', as
 const card = { id, title: '文章', authorId: '2', publishedAt: '2026-12-19T10:30:00Z',
   likeCount: 1, favoriteCount: 0, commentCount: 3 };
 
-for (const [section, time] of [['liked-articles', 'likedAt'], ['collections', 'favoritedAt']]) {
-  test(section + ' 按操作时间翻页，允许不同作者，重试保留游标', async () => {
+for (const section of ['liked-articles', 'collections']) {
+  test(section + ' 仅需文章发布时间，允许不同作者，重试保留游标', async () => {
     const urls = [];
     const cursor = '1797755400000:9007199254740995';
-    const item = { ...card, [time]: '2026-12-20T08:30:00Z' };
     const api = createApi(async (url, options) => {
       urls.push(url);
       assert.equal(options.method, 'GET');
       assert.equal(options.headers.Authorization, 'Bearer ' + token);
-      if (urls.length === 1) return result({ items: [item], hasMore: true, nextCursor: cursor });
+      if (urls.length === 1) return result({ items: [card], hasMore: true, nextCursor: cursor });
       if (urls.length === 2) return Response.json({ code: 503, msg: '重试' });
       return result({ items: [], hasMore: false, nextCursor: null });
     });
     await assert.rejects(api.homeList(id, section, null, ''), { status: 401 });
     const first = await api.homeList(id, section, null, token);
-    assert.deepEqual(first.items, [item]);
+    assert.deepEqual(first.items, [card]);
     await assert.rejects(api.homeList(id, section, first.nextCursor, token), /重试/);
     assert.equal((await api.homeList(id, section, first.nextCursor, token)).hasMore, false);
-    const path = '/knowledge/compilation/user/' + id + '/' + section;
+    const path = '/knowledge/compilation/article/' + id + '/' + section;
     const next = path + '?cursor=' + encodeURIComponent(cursor) + '&size=20';
     assert.deepEqual(urls, [path + '?size=20', next, next]);
   });
 
-  test(section + ' 拒绝缺少操作时间的文章和重复游标', async () => {
-    const data = { items: [card], hasMore: true, nextCursor: '123:4' };
+  test(section + ' 拒绝缺少发布时间的文章和重复游标', async () => {
+    const data = { items: [{ ...card, publishedAt: undefined }], hasMore: true, nextCursor: '123:4' };
     const api = createApi(async () => result(data));
     await assert.rejects(api.homeList(id, section, null, token), /列表数据不完整/);
-    data.items = [{ ...card, [time]: '2026-12-20T08:30:00Z' }];
+    data.items = [card];
     await assert.rejects(api.homeList(id, section, data.nextCursor, token), /游标无效/);
   });
 }

@@ -1,6 +1,6 @@
 # 文章详情
 
-正文下方的评论区独立加载，查看、发表及回复见[文章评论与回复](article-comments-api.md)。评论加载失败不影响阅读正文。
+正文下方的[点赞与收藏](article-reactions-api.md)和[评论与回复](article-comments-api.md)独立加载。任一请求失败都不影响阅读正文。登录后通过单独的互动状态接口回显按钮，切换账号或操作后无需重复读取正文。
 
 `GET /knowledge/compilation/article/{id}`
 

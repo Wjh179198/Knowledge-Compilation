@@ -68,6 +68,8 @@ Authorization: Bearer <token>
 | 5 | 文章被收藏 | 匿名显示“有人收藏了你的文章”，跳转至文章 |
 | 6 | 文章被评论 | 评论摘要，跳转至文章详情 |
 
+关注成功并提交事务后，被关注者收到类型 1 的通知。actorUserId 是关注者 ID，eventId 是本次关注动态 ID。重复关注、事务回滚和取关不发送通知。取关保留已产生的历史通知，之后重新关注会产生新的动态和通知。
+
 收藏动态为私密，服务端应将类型 5 的 actorUserId、actorNickname、actorAvatarUrl、contentExcerptSnapshot 置为 null，避免向接收者披露收藏者身份。当前通知数据只支持定位文章，不要求返回新评论 ID。
 
 ## 2. 未读数

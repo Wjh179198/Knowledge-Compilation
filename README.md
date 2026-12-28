@@ -83,10 +83,11 @@ User 和 Article 各使用一个独立数据库。脚本包含建库、选库、
 | Article | [`knowledge_compilation_article`](database/knowledge_compilation_article.sql) | `article`、`article_content`、`article_body_image`、`article_stats`、`article_comment`、`comment_like`、`article_like`、`article_favorite` |
 | User | [`knowledge_compilation_user`](database/knowledge_compilation_user.sql) | `user_account`、`user_stats`、`user_follow`、`user_follow_event`、`activity_event`、`notification` |
 
-如果两个库位于同一个 MySQL 实例，在仓库根目录启动 `mysql --default-character-set=utf8mb4 -u root -p`，登录后运行[初始化入口](database/knowledge_compilation.sql)。
+如果两个库位于同一个 MySQL 实例，在仓库根目录启动 `mysql --default-character-set=utf8mb4 -u root -p`，登录后依次执行以下命令。
 
 ```sql
-SOURCE database/knowledge_compilation.sql;
+SOURCE database/knowledge_compilation_user.sql;
+SOURCE database/knowledge_compilation_article.sql;
 ```
 
 使用图形化客户端或不同实例时，直接运行上表中对应的 SQL 文件。`SOURCE` 是 MySQL 命令行客户端指令。

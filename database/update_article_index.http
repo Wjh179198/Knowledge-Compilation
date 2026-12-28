@@ -1,7 +1,0 @@
-PUT /knowledge_compilation_articles/_mapping
-{
-  "properties": {
-    "articlePrefix": { "type": "text" },
-    "publishedAt": { "type": "date", "format": "strict_date_optional_time||epoch_millis" }
-  }
-}

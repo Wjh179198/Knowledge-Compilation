@@ -1,5 +1,7 @@
 # 发表文章接口约定
 
+发布成功后可用返回的字符串 ID 打开[文章详情](article-detail-api.md)，无需等待 ES 同步。
+
 ## 发布时更新用户文章数
 
 `ArticleServiceImpl.publishArticle` 写入文章、正文、图片和初始统计后，通过 OpenFeign 调用 User 服务内部接口 `POST /internal/users/{authorId}/article-count/increment`。作者 ID 取自登录上下文，接口无请求体，仅允许受信服务访问。User 服务原子执行 `article_count = article_count + 1`，成功返回 HTTP 204，缺少统计记录返回 HTTP 404。RPC 抛错时 Article 服务回滚本地事务，不发布事件。
@@ -18,7 +20,7 @@
 - 消费失败时保留已写入的 Redis 数据。重试时用相同的文章 ID 和发布时间执行 ZADD，重复消费不会重复增加文章数。
 - 消费失败最多尝试 3 次，随后转入 `article_publish_topic.DLT`。排除故障后将原消息按作者 ID 重新投递到发布主题。
 
-先升级 User 服务，再升级 Article 服务。旧版 Article 实例全部下线后，已有数据库可执行[删除文章消费状态的迁移脚本](../database/migrate_article_status.sql)。新库使用完整建表脚本即可。
+文章表结构见[文章库建表脚本](../database/knowledge_compilation_article.sql)。
 
 ## 前端入口
 

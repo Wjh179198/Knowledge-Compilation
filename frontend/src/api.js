@@ -236,8 +236,7 @@ export function createApi(fetcher = globalThis.fetch) {
         if (author && data.items.some(item => item.authorId !== String(id))) {
           throw new ApiError('文章作者与当前主页不一致。');
         }
-        const time = section === 'collections' ? 'favoritedAt' : 'likedAt';
-        if (!author && data.items.some(item => !Number.isFinite(Date.parse(item[time])) ||
+        if (!author && data.items.some(item =>
             ![item.likeCount, item.favoriteCount, item.commentCount].every(isCount))) {
           throw new ApiError('文章列表数据不完整。');
         }
