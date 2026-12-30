@@ -126,11 +126,18 @@ public class ArticlePublicationService {
     public void syncDelete (ArticleDeleteVO articleDeleteVO) {
         try {
             searchIndex.deleteArticle(articleDeleteVO.getArticleId());
+            String authorId = articleDeleteVO.getAuthorId();
+            Long count = users.getArticleCount(Long.parseLong(authorId));
+            if (count == null || count < 0) {
+                throw new IllegalStateException("作者文章数无效 authorId=" + authorId);
+            }
+            searchIndex.updateAuthorArticleCount(authorId, count);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
         if (articleDeleteVO.getIsVerified()) {
-            redis.opsForSet().remove(RedisKeyConstant.VERIFIED_AUTHOR_ARTICLES_KEY + articleDeleteVO.getAuthorId(), articleDeleteVO.getArticleId());
+            String id = String.format(Locale.ROOT, "%019d", Long.parseLong(articleDeleteVO.getArticleId()));
+            redis.opsForZSet().remove(RedisKeyConstant.VERIFIED_AUTHOR_ARTICLES_KEY + articleDeleteVO.getAuthorId(), id);
         } else {
             Result<List<Long>> result = users.getFollowers(Long.valueOf(articleDeleteVO.getAuthorId()));
             List<Long> followers = result.getData();

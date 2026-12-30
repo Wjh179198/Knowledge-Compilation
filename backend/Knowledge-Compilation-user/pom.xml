@@ -13,6 +13,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <elasticsearch.version>7.4.2</elasticsearch.version>
         <spring-boot.version>2.1.8.RELEASE</spring-boot.version>
+        <tomcat.version>9.0.125</tomcat.version>
         <spring-cloud.version>Greenwich.SR3</spring-cloud.version>
     </properties>
     <dependencies>
@@ -114,6 +115,22 @@
     </dependencies>
     <dependencyManagement>
         <dependencies>
+            <!-- 覆盖 Boot 2.1.8 导入的 Tomcat 9.0.24，统一 SSE 异步处理相关组件版本。 -->
+            <dependency>
+                <groupId>org.apache.tomcat.embed</groupId>
+                <artifactId>tomcat-embed-core</artifactId>
+                <version>${tomcat.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.tomcat.embed</groupId>
+                <artifactId>tomcat-embed-el</artifactId>
+                <version>${tomcat.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.tomcat.embed</groupId>
+                <artifactId>tomcat-embed-websocket</artifactId>
+                <version>${tomcat.version}</version>
+            </dependency>
             <!-- 覆盖 Spring Boot BOM 的 6.x 默认版本，与 High Level REST Client 保持一致。 -->
             <dependency>
                 <groupId>org.elasticsearch</groupId>
