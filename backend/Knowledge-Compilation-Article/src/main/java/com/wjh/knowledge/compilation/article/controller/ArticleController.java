@@ -379,4 +379,19 @@ public class ArticleController {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }
+
+    @DeleteMapping("/{articleId}/comments/{commentId}")
+    public Result<CommentDeleteVO> deleteComment(@PathVariable Long articleId, @PathVariable Long commentId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            CommentDeleteVO commentDeleteVO = articleService.deleteComment(articleId, commentId);
+            return Result.success(commentDeleteVO, "删除成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
 }

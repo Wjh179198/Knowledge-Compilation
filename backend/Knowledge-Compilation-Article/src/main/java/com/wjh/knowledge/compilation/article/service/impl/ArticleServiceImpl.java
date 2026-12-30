@@ -692,6 +692,53 @@ public class ArticleServiceImpl implements ArticleService {
                 .isVerified(UserContext.getUserContext().getIsVerified()).build()));
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public CommentDeleteVO deleteComment(Long articleId, Long commentId) {
+        Article article = articleMapper.selectById(articleId);
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new IllegalArgumentException("文章不存在");
+        }
+        Long currentUserId = UserContext.getUserContext().getId();
+        Long articleAuthorId = article.getAuthorId();
+        ArticleComment articleComment = articleCommentMapper.selectById(commentId);
+        if (articleComment == null) {
+            log.warn("评论不存在: {}", commentId);
+            throw new IllegalArgumentException("评论不存在");
+        }
+        Long commentAuthorId = articleComment.getAuthorId();
+        if (!currentUserId.equals(articleAuthorId) && !currentUserId.equals(commentAuthorId)) {
+            log.warn("无权限删除评论: {}", commentId);
+            throw new IllegalArgumentException("无权限删除评论");
+        }
+        if (!articleComment.getArticleId().equals(articleId)) {
+            log.warn("评论不属于文章: {}", commentId);
+            throw new IllegalArgumentException("评论不属于文章");
+        }
+        int deleteCount;
+        if (articleComment.getRootCommentId() == null) {
+            deleteCount = articleCommentMapper.delete(new LambdaQueryWrapper<ArticleComment>()
+                    .eq(ArticleComment::getArticleId, articleId)
+                    .and(wrapper -> wrapper.eq(ArticleComment::getId, commentId)
+                            .or().eq(ArticleComment::getRootCommentId, commentId)));
+            articleCommentMapper.decrementReplyCount(commentId);
+        } else {
+            deleteCount = articleCommentMapper.delete(new LambdaQueryWrapper<ArticleComment>()
+                    .eq(ArticleComment::getArticleId, articleId)
+                    .eq(ArticleComment::getId, commentId));
+        }
+        if (articleStatsMapper.decrementCommentCount(articleId, deleteCount) != 1) {
+            throw new RuntimeException("评论已删除");
+        }
+        ArticleStats articleStats = articleStatsMapper.selectOne(new QueryWrapper<ArticleStats>().eq("article_id", articleId));
+        return CommentDeleteVO.builder()
+                .articleId(articleId.toString())
+                .commentId(commentId.toString())
+                .commentCount(articleStats.getCommentCount())
+                .build();
+    }
+
     static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {
         SearchSourceBuilder source = new SearchSourceBuilder()
                 .query(QueryBuilders.termQuery("authorId", Long.toString(authorId)))

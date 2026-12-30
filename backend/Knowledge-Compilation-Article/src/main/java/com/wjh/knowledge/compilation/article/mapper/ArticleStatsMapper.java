@@ -33,4 +33,7 @@ public interface ArticleStatsMapper extends BaseMapper<ArticleStats> {
 
     @Update("UPDATE article_stats SET favorite_count = favorite_count - 1 WHERE article_id = #{id} AND favorite_count > 0")
     int decrementFavoriteCount(@Param("id") long id);
+
+    @Update("UPDATE article_stats SET comment_count = comment_count - #{deleteCount} WHERE article_id = #{articleId} and comment_count > #{deleteCount}")
+    int decrementCommentCount(Long articleId, int deleteCount);
 }
