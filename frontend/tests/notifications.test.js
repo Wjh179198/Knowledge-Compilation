@@ -48,11 +48,17 @@ test('拒绝原地翻页、非法类型、负未读数和过期会话', async ()
   const client = createApi(() => ok({ items: [item], hasMore: true, nextCursor: 'same', unreadCount: -1 }));
   await assert.rejects(client.notifications('token', 'same'), /列表/);
   await assert.rejects(client.unreadNotifications('token'), /未读/);
-  const invalid = createApi(() => ok({ items: [{ ...item, notificationType: 7 }], hasMore: false }));
+  const invalid = createApi(() => ok({ items: [{ ...item, notificationType: 8 }], hasMore: false }));
   await assert.rejects(invalid.notifications('token'), /列表/);
   const expired = createApi(() => Response.json({ code: 401 }, { status: 401 }));
   await assert.rejects(expired.notificationStream('token'), { status: 401 });
   await assert.rejects(expired.notifications('token'), { status: 401 });
+});
+
+test('评论提及通知保留文章跳转目标和摘要', async () => {
+  const mention = { ...item, notificationType: 7, contentExcerptSnapshot: '看看 @小明' };
+  const client = createApi(() => ok({ items: [mention], hasMore: false, nextCursor: null }));
+  assert.deepEqual((await client.notifications('token')).items, [mention]);
 });
 
 test('SSE 通过请求头认证，支持 UTF-8 跨块、心跳、多行与连续事件', async () => {

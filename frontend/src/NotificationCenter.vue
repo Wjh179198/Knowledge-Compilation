@@ -7,7 +7,7 @@ import { validAvatarUrl } from './validation.js';
 
 const props = defineProps({ token: String, restoring: Boolean, unread: Number, revision: Number, lastRead: Object });
 const emit = defineEmits(['request-login', 'unauthorized', 'refresh-count', 'update-count']);
-const actions = ['', '关注了你', '回复了你的评论', '赞了你的评论', '赞了你的文章', '收藏了你的文章', '评论了你的文章'];
+const actions = ['', '关注了你', '回复了你的评论', '赞了你的评论', '赞了你的文章', '收藏了你的文章', '评论了你的文章', '在评论中提到了你'];
 const dates = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 const items = ref([]);
 const loading = ref(false);
@@ -154,7 +154,7 @@ onUnmounted(() => { version++; });
               {{ item.notificationType === 1 ? '查看主页' : item.targetTitleSnapshot || '查看文章' }} ↗
             </a>
             <span v-else class="muted">内容已不可用</span>
-            <p v-if="[2, 6].includes(item.notificationType) && item.contentExcerptSnapshot">{{ item.contentExcerptSnapshot }}</p>
+            <p v-if="[2, 6, 7].includes(item.notificationType) && item.contentExcerptSnapshot">{{ item.contentExcerptSnapshot }}</p>
             <div class="meta">
               <time :datetime="item.createdAt">{{ dates.format(new Date(item.createdAt)) }}</time>
               <button v-if="!item.readAt" :disabled="saving || loading" @click="markRead(item)">标为已读</button>

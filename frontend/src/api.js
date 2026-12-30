@@ -1,4 +1,5 @@
 import { validAvatarUrl } from './validation.js';
+import { validMentions } from './mentions.js';
 
 const BASE = '/knowledge/compilation/user';
 const ARTICLE_BASE = '/knowledge/compilation/article';
@@ -132,7 +133,7 @@ export function createApi(fetcher = globalThis.fetch) {
       if (cursor !== null) query.set('cursor', cursor);
       const { data } = await request('/notifications?' + query, { token });
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
-          data.items.some(item => !isId(item?.id) || ![1, 2, 3, 4, 5, 6].includes(item.notificationType) ||
+          data.items.some(item => !isId(item?.id) || ![1, 2, 3, 4, 5, 6, 7].includes(item.notificationType) ||
             !Number.isFinite(Date.parse(item.createdAt)) ||
             (item.readAt !== null && !Number.isFinite(Date.parse(item.readAt))) ||
             (item.actorUserId != null && !isId(item.actorUserId)) ||
@@ -161,6 +162,23 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return response.body;
     },
+    async mutualFollows(token, cursor = null) {
+      if (!token) throw new ApiError('请先登录', 401);
+      const query = new URLSearchParams({ size: 10 });
+      if (cursor !== null) query.set('cursor', cursor);
+      const { data } = await request('/mutual-follows?' + query, { token });
+      // User 服务的 Long ID 可能以数字返回，仅转换未丢失精度的值。
+      const items = Array.isArray(data?.items) && data.items.map(user =>
+        Number.isSafeInteger(user?.id) ? { ...user, id: String(user.id) } : user);
+      if (!items || typeof data.hasMore !== 'boolean' ||
+          items.some(user => !isId(user?.id) || typeof user.nickname !== 'string' ||
+            !user.nickname.trim() || typeof user.isVerified !== 'boolean') ||
+          (data.hasMore && (!data.items.length || typeof data.nextCursor !== 'string' ||
+            !data.nextCursor.trim() || data.nextCursor === cursor))) {
+        throw new ApiError('互关列表数据不完整，请重试。');
+      }
+      return { ...data, items };
+    },
     async comments(articleId, rootId = null, cursor = null, token) {
       if (!token) throw new ApiError('请先登录', 401);
       if (!isId(articleId) || (rootId !== null && !isId(rootId))) throw new ApiError('文章或评论 ID 无效', 400);
@@ -176,7 +194,7 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return data;
     },
-    async postComment(token, articleId, text, parent = null) {
+    async postComment(token, articleId, text, parent = null, mentions = []) {
       if (!token) throw new ApiError('请先登录', 401);
       if (!isId(articleId) || (parent && (!isId(parent.id) || parent.articleId !== articleId))) {
         throw new ApiError('文章或回复目标无效', 400);
@@ -186,8 +204,13 @@ export function createApi(fetcher = globalThis.fetch) {
         throw new ApiError(`请输入 1 到 ${COMMENT_LIMIT} 字的评论。`, 400);
       }
       const parentCommentId = parent?.id ?? null;
+      const body = { content, parentCommentId };
+      const leading = text.length - text.trimStart().length;
+      const trimmed = mentions.map(item => ({ ...item, start: item.start - leading, end: item.end - leading }));
+      if (!validMentions(content, trimmed)) throw new ApiError('提及信息已失效，请重新选择好友。', 400);
+      if (trimmed.length) body.mentions = trimmed.map(({ userId, start, end }) => ({ userId, start, end }));
       const { data } = await request(`/${articleId}/comments`, {
-        base: ARTICLE_BASE, method: 'POST', token, body: { content, parentCommentId },
+        base: ARTICLE_BASE, method: 'POST', token, body,
       });
       if (!validComment(data?.comment, articleId, parent?.rootCommentId ?? parentCommentId) ||
           data.comment.parentCommentId !== parentCommentId || !isCount(data.commentCount)) {

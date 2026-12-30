@@ -1,6 +1,8 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
-import { api, COMMENT_LIMIT } from './api.js';
+import { nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { api } from './api.js';
+import CommentEditor from './CommentEditor.vue';
+import { commentParts } from './mentions.js';
 import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
 
@@ -11,8 +13,7 @@ const emit = defineEmits(['request-login', 'unauthorized', 'update-count']);
 const deletingId = ref(null);
 const deleteError = ref(null);
 const editor = ref(null);
-const draft = ref('');
-const length = computed(() => Array.from(draft.value.trim()).length);
+const draft = ref({ text: '', mentions: [] });
 const target = ref(null);
 const posting = ref(false);
 const error = ref('');
@@ -67,7 +68,7 @@ function reply(item) {
 watch(() => props.token, (token, previous) => {
   if (token && roots.error) load(roots);
   if (previous) {
-    draft.value = '';
+    draft.value = { text: '', mentions: [] };
     target.value = null;
     error.value = '';
     deleteError.value = null;
@@ -114,7 +115,9 @@ async function publish() {
   posting.value = true;
   error.value = '';
   try {
-    const { comment, commentCount } = await api.postComment(token, props.articleId, draft.value, target.value);
+    const { comment, commentCount } = await api.postComment(
+      token, props.articleId, draft.value.text, target.value, draft.value.mentions,
+    );
     if (token !== props.token) return;
     const rootId = comment.rootCommentId;
     const list = rootId ? threads[rootId] : roots;
@@ -130,7 +133,7 @@ async function publish() {
       }
     }
     emit('update-count', commentCount);
-    draft.value = '';
+    draft.value = { text: '', mentions: [] };
     target.value = null;
     await nextTick();
     document.getElementById('comment-' + comment.id)?.scrollIntoView({ block: 'nearest' });
@@ -152,14 +155,8 @@ async function publish() {
         <span>回复 {{ target.authorNickname }}</span>
         <button type="button" :disabled="posting" @click="target = null">取消回复</button>
       </div>
-      <textarea v-model="draft" ref="editor" rows="3" :disabled="posting" aria-label="评论内容"
-                :placeholder="target ? '写下你的回复…' : '分享你的看法…'"></textarea>
-      <div class="actions">
-        <span :class="{ warning: length > COMMENT_LIMIT }">{{ length }} / {{ COMMENT_LIMIT }}</span>
-        <button class="button primary" :disabled="posting || !!deletingId || !length || length > COMMENT_LIMIT">
-          {{ posting ? '发表中…' : target ? '发表回复' : '发表评论' }}
-        </button>
-      </div>
+      <CommentEditor v-model="draft" ref="editor" :token="token" :posting="posting" :blocked="!!deletingId"
+                     :replying="!!target" @unauthorized="emit('unauthorized', $event)" />
       <p v-if="error" role="alert">{{ error }}</p>
     </form>
     <p v-else class="guest"><button @click="emit('request-login')">登录</button>后参与讨论</p>
@@ -178,7 +175,12 @@ async function publish() {
           <template v-if="item.rootCommentId">
             回复 <a :href="profileUrl(item.replyToUserId)">{{ item.replyToNickname }}</a>
           </template>
-          <p>{{ item.content }}</p>
+          <p>
+            <template v-for="(part, i) in commentParts(item.content, item.mentions)" :key="i">
+              <a v-if="part.userId" class="mention" :href="profileUrl(part.userId)">{{ part.text }}</a>
+              <template v-else>{{ part.text }}</template>
+            </template>
+          </p>
           <time :datetime="item.createdAt">{{ dateFormat.format(new Date(item.createdAt)) }}</time>
           <button :disabled="posting" @click="reply(item)">回复</button>
           <button v-if="token && item.authorId === currentUserId"
@@ -216,7 +218,8 @@ h2 { font-size: 20px; }
 h2 span, time, .end, .guest, .actions { color: var(--muted); font-size: 13px; font-weight: 400; }
 form, .guest { padding: 16px; background: white; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 20px; }
 form:focus-within { border-color: var(--accent); }
-textarea { display: block; resize: vertical; width: 100%; min-height: 80px; font: inherit; color: inherit; border: none; outline: none; margin: 6px 0; }
+.mention { color: var(--accent); font-weight: 600; }
+.mention:hover { text-decoration: underline; }
 .actions, .entry { display: flex; gap: 12px; }
 .actions { justify-content: space-between; align-items: center; }
 .thread { border-bottom: 1px solid var(--line); padding: 16px 0; }
