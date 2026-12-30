@@ -195,6 +195,24 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return data;
     },
+    async deleteArticle(token, articleId) {
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!isId(articleId)) throw new ApiError('文章 ID 无效', 400);
+      const { data } = await request('/' + articleId, { base: ARTICLE_BASE, method: 'DELETE', token });
+      if (data?.articleId !== articleId) throw new ApiError('无法确认文章删除结果，请刷新页面。');
+      return data;
+    },
+    async deleteComment(token, articleId, commentId) {
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!isId(articleId) || !isId(commentId)) throw new ApiError('文章或评论 ID 无效', 400);
+      const { data } = await request(`/${articleId}/comments/${commentId}`, {
+        base: ARTICLE_BASE, method: 'DELETE', token,
+      });
+      if (data?.articleId !== articleId || data.commentId !== commentId || !isCount(data.commentCount)) {
+        throw new ApiError('无法确认评论删除结果，请刷新页面。');
+      }
+      return data;
+    },
     async articleDetail(id) {
       if (!/^[1-9]\d{0,18}$/.test(id)) throw new ApiError('文章 ID 无效', 400);
       const { data } = await request('/' + id, { base: ARTICLE_BASE });

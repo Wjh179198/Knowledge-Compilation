@@ -38,6 +38,10 @@ watch(() => user.value?.id, id => {
 });
 const preview = ref(null);
 const restoring = ref(true);
+function articleDeleted() {
+  accountNotice.value = '文章已删除。';
+  window.location.replace('#/');
+}
 function syncProfile() {
   messages.value = window.location.hash === '#/notifications';
   following.value = window.location.hash === '#/following';
@@ -243,6 +247,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
                        :token="token" @unauthorized="clearSession" />
       </template>
       <ArticleDetail v-else-if="articleId" :id="articleId" :key="articleId" :token="token" :restoring="restoring"
+                     :current-user-id="String(user?.id ?? '')" @deleted="articleDeleted"
                      @request-login="openAuth" @unauthorized="clearSession" />
       <UserHome v-else-if="profilePage" :key="profilePage.id" :route="profilePage"
                 :token="token" :viewer="user" :preview="preview" :restoring="restoring"

@@ -7,8 +7,13 @@ import { articleBlocks } from './article.js';
 import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
 
-const props = defineProps({ id: { type: String, required: true }, token: String, restoring: Boolean });
-const emit = defineEmits(['request-login', 'unauthorized']);
+const props = defineProps({
+  id: { type: String, required: true }, token: String, restoring: Boolean, currentUserId: String,
+});
+const emit = defineEmits(['request-login', 'unauthorized', 'deleted']);
+const deleting = ref(false);
+const deleteError = ref('');
+const ownArticle = computed(() => props.token && props.currentUserId === article.value?.authorId);
 const article = ref(null);
 const error = ref(null);
 const blocks = computed(() => articleBlocks(article.value.body, article.value.bodyImages));
@@ -20,6 +25,23 @@ async function load() {
     article.value = await api.articleDetail(props.id);
   } catch (failure) {
     error.value = failure;
+  }
+}
+async function removeArticle() {
+  if (!ownArticle.value || deleting.value) return;
+  if (!window.confirm('确定删除这篇文章吗？文章及其所有评论将不可见，删除后无法恢复。')) return;
+  const token = props.token;
+  deleting.value = true;
+  deleteError.value = '';
+  try {
+    await api.deleteArticle(token, props.id);
+    if (token === props.token) emit('deleted');
+  } catch (failure) {
+    if (token !== props.token) return;
+    if (failure.status === 401) emit('unauthorized', failure.message);
+    else deleteError.value = failure.message;
+  } finally {
+    deleting.value = false;
   }
 }
 onMounted(load);
@@ -43,7 +65,11 @@ onMounted(load);
         </a>
         <time :datetime="article.publishedAt">{{ dateFormat.format(new Date(article.publishedAt)) }}</time>
         <span>{{ article.viewCount }} 阅读</span>
+        <button v-if="ownArticle" :disabled="deleting" @click="removeArticle">
+          {{ deleting ? '删除中…' : '删除文章' }}
+        </button>
       </div>
+      <p v-if="ownArticle && deleteError" role="alert">{{ deleteError }}</p>
       <p v-if="article.summary" class="summary">{{ article.summary }}</p>
     </header>
     <img v-if="validAvatarUrl(article.coverImagePath)" class="cover" :src="article.coverImagePath"
@@ -62,13 +88,15 @@ onMounted(load);
       <button type="button" class="button subtle" @click="emit('request-login')">登录后查看评论和回复</button>
     </p>
     <ArticleComments v-else :article-id="id" :author-id="article.authorId" :token="token"
-                     :initial-count="article.commentCount ?? 0"
+                     :current-user-id="currentUserId" :count="article.commentCount ?? 0"
+                     @update-count="article.commentCount = $event"
                      @request-login="emit('request-login')" @unauthorized="emit('unauthorized', $event)" />
   </article>
 </template>
 
 <style scoped>
 .reader { max-width: 780px; margin: 0 auto; overflow-wrap: anywhere; }
+.byline button, [role="alert"] { color: var(--accent); }
 h1 { line-height: 1.4; margin-bottom: 20px; }
 .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 14px; color: var(--muted); }
 .byline a { display: inline-flex; align-items: center; gap: 10px; color: var(--accent); font-weight: 600; }

@@ -5,10 +5,11 @@ import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
 
 const props = defineProps({
-  articleId: String, authorId: String, token: String, initialCount: Number,
+  articleId: String, authorId: String, currentUserId: String, token: String, count: Number,
 });
-const emit = defineEmits(['request-login', 'unauthorized']);
-const count = ref(props.initialCount);
+const emit = defineEmits(['request-login', 'unauthorized', 'update-count']);
+const deletingId = ref(null);
+const deleteError = ref(null);
 const editor = ref(null);
 const draft = ref('');
 const length = computed(() => Array.from(draft.value.trim()).length);
@@ -69,11 +70,45 @@ watch(() => props.token, (token, previous) => {
     draft.value = '';
     target.value = null;
     error.value = '';
+    deleteError.value = null;
   }
 });
 
+async function removeComment(root, item) {
+  if (!props.token || item.authorId !== props.currentUserId || posting.value || deletingId.value) return;
+  const thread = threads[root.id];
+  const isRoot = item.id === root.id;
+  const warning = isRoot ? '确定删除这条评论及其全部回复吗？' : '确定删除这条回复吗？';
+  if (!window.confirm(warning + '删除后无法恢复。')) return;
+  const token = props.token;
+  deletingId.value = item.id;
+  deleteError.value = null;
+  try {
+    const { commentCount } = await api.deleteComment(token, props.articleId, item.id);
+    if (token !== props.token) return;
+    if (isRoot) {
+      roots.items = roots.items.filter(entry => entry.id !== item.id);
+      delete threads[root.id];
+    } else {
+      thread.items = thread.items.filter(entry => entry.id !== item.id);
+      root.replyCount = Math.max(0, root.replyCount - 1);
+      if (!root.replyCount) thread.open = false;
+    }
+    if (target.value?.id === item.id || (isRoot && target.value?.rootCommentId === root.id)) {
+      target.value = null;
+    }
+    emit('update-count', commentCount);
+  } catch (failure) {
+    if (token !== props.token) return;
+    if (failure.status === 401) emit('unauthorized', failure.message);
+    else deleteError.value = { id: item.id, message: failure.message };
+  } finally {
+    deletingId.value = null;
+  }
+}
+
 async function publish() {
-  if (posting.value) return;
+  if (posting.value || deletingId.value) return;
   if (!props.token) return emit('request-login');
   const token = props.token;
   posting.value = true;
@@ -94,7 +129,7 @@ async function publish() {
         threads[comment.id] = page();
       }
     }
-    count.value = commentCount;
+    emit('update-count', commentCount);
     draft.value = '';
     target.value = null;
     await nextTick();
@@ -121,7 +156,7 @@ async function publish() {
                 :placeholder="target ? '写下你的回复…' : '分享你的看法…'"></textarea>
       <div class="actions">
         <span :class="{ warning: length > COMMENT_LIMIT }">{{ length }} / {{ COMMENT_LIMIT }}</span>
-        <button class="button primary" :disabled="posting || !length || length > COMMENT_LIMIT">
+        <button class="button primary" :disabled="posting || !!deletingId || !length || length > COMMENT_LIMIT">
           {{ posting ? '发表中…' : target ? '发表回复' : '发表评论' }}
         </button>
       </div>
@@ -146,15 +181,21 @@ async function publish() {
           <p>{{ item.content }}</p>
           <time :datetime="item.createdAt">{{ dateFormat.format(new Date(item.createdAt)) }}</time>
           <button :disabled="posting" @click="reply(item)">回复</button>
+          <button v-if="token && item.authorId === currentUserId"
+                  :disabled="posting || !!deletingId || threads[root.id].loading"
+                  @click="removeComment(root, item)">
+            {{ deletingId === item.id ? '删除中…' : '删除' }}
+          </button>
           <button v-if="!item.rootCommentId && root.replyCount" :aria-expanded="threads[root.id].open"
                   @click="toggle(root)">
             {{ threads[root.id].open ? '收起回复' : '展开 ' + root.replyCount + ' 条回复' }}
           </button>
+          <p v-if="deleteError?.id === item.id" role="alert">{{ deleteError.message }}</p>
         </div>
       </div>
       <div v-if="threads[root.id].open" class="nested">
         <p v-if="threads[root.id].error" role="alert">{{ threads[root.id].error }}</p>
-        <button v-if="threads[root.id].more" :disabled="threads[root.id].loading"
+        <button v-if="threads[root.id].more" :disabled="threads[root.id].loading || !!deletingId"
                 @click="load(threads[root.id], root.id)">
           {{ threads[root.id].loading ? '加载中…' : threads[root.id].error ? '重新加载回复' : '查看更多回复' }}
         </button>
