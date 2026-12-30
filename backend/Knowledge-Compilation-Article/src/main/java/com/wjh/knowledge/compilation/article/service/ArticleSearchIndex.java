@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.wjh.knowledge.compilation.article.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import org.elasticsearch.ElasticsearchStatusException;
+import org.elasticsearch.action.delete.DeleteRequest;
 import org.elasticsearch.action.index.IndexRequest;
 import org.elasticsearch.action.update.UpdateRequest;
 import org.elasticsearch.client.RequestOptions;
@@ -51,5 +52,9 @@ public class ArticleSearchIndex {
     public void updateFavoriteCount(String articleId, Long count) throws IOException {
         restHighLevelClient.update(new UpdateRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME, "_doc", articleId)
                 .doc("favoriteCount", count).retryOnConflict(3), RequestOptions.DEFAULT);
+    }
+
+    public void deleteArticle(String articleId) throws IOException {
+        restHighLevelClient.delete(new DeleteRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME, "_doc", articleId), RequestOptions.DEFAULT);
     }
 }

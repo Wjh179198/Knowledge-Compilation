@@ -21,6 +21,7 @@ import com.wjh.knowledge.compilation.article.vo.*;
 import com.wjh.knowledge.compilation.article.vo.client.ActivityEvent;
 import com.wjh.knowledge.compilation.article.vo.client.ArticleVO;
 import com.wjh.knowledge.compilation.article.vo.client.UserAccountVO;
+import com.wjh.knowledge.compilation.article.vo.kafka.ArticleDeleteVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.NotificationMessage;
 import lombok.extern.slf4j.Slf4j;
@@ -82,6 +83,8 @@ public class ArticleServiceImpl implements ArticleService {
 
     @Autowired
     private ArticleMapper articleMapper;
+    @Autowired
+    private ArticleCleanupMapper articleCleanupMapper;
     @Autowired
     private ArticleBodyImageMapper articleBodyImageMapper;
     @Autowired
@@ -308,7 +311,7 @@ public class ArticleServiceImpl implements ArticleService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public PostCommentVO postComment(Long articleId, ArticleCommentDTO articleCommentDTO) {
-        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        Article article = lockArticleForInteraction(articleId);
         if (article == null) {
             log.warn("文章不存在: {}", articleId);
             throw new RuntimeException("文章不存在");
@@ -443,7 +446,7 @@ public class ArticleServiceImpl implements ArticleService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ArticleLikeVO likeArticle(Long articleId) {
-        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        Article article = lockArticleForInteraction(articleId);
         if (article == null) {
             log.warn("文章不存在: {}", articleId);
             throw new RuntimeException("文章不存在");
@@ -499,7 +502,7 @@ public class ArticleServiceImpl implements ArticleService {
     @Override
     @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public ArticleFavoriteVO favoriteArticle(Long articleId) {
-        Article article = articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId));
+        Article article = lockArticleForInteraction(articleId);
         if (article == null) {
             log.warn("文章不存在: {}", articleId);
             throw new RuntimeException("文章不存在");
@@ -657,6 +660,36 @@ public class ArticleServiceImpl implements ArticleService {
         articleFeedVO.setHasMore(hasMore);
         articleFeedVO.setNextCursor(nextCursor);
         return articleFeedVO;
+    }
+
+    // 共享锁允许并发互动，物理删除会等待已开始的写入提交，避免清理完成后再插入。
+    private Article lockArticleForInteraction(Long articleId) {
+        return articleMapper.selectOne(new QueryWrapper<Article>().eq("id", articleId).last("FOR SHARE"));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteArticle(Long articleId) {
+        Article article = articleMapper.selectById(articleId);
+        if (article == null) {
+            log.warn("文章不存在: {}", articleId);
+            throw new RuntimeException("文章不存在");
+        }
+        Long currentUserId = UserContext.getUserContext().getId();
+        if (!currentUserId.equals(article.getAuthorId())) {
+            log.warn("无权限删除文章: {}", articleId);
+            throw new RuntimeException("无权限删除文章");
+        }
+        if (articleMapper.deleteById(articleId) != 1) {
+            throw new RuntimeException("文章已删除");
+        }
+        articleCleanupMapper.enqueue(articleId);
+        articleContentMapper.delete(new QueryWrapper<ArticleContent>().eq("article_id", articleId));
+        articleBodyImageMapper.delete(new QueryWrapper<ArticleBodyImage>().eq("article_id", articleId));
+        users.decrementArticleCount(currentUserId);
+        kafkaTemplate.send(KafkaConstant.ARTICLE_DELETE_TOPIC_NAME, JSON.toJSONString(ArticleDeleteVO.builder()
+                .articleId(articleId.toString()).authorId(currentUserId.toString())
+                .isVerified(UserContext.getUserContext().getIsVerified()).build()));
     }
 
     static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {

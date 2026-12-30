@@ -366,4 +366,17 @@ public class ArticleController {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }
+
+    @DeleteMapping("/{articleId}")
+    public Result<Map<String, String>> deleteArticle (@PathVariable Long articleId) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            articleService.deleteArticle(articleId);
+            return Result.success(Collections.singletonMap("articleId", articleId.toString()), "删除成功");
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
 }

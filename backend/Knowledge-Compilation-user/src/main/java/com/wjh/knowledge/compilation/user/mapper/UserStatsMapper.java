@@ -19,4 +19,7 @@ public interface UserStatsMapper extends BaseMapper<UserStats> {
 
     @Update("UPDATE user_stats SET follower_count = follower_count + #{delta} WHERE user_id = #{userId}")
     int changeFollowerCount(@Param("userId") long userId, @Param("delta") int delta);
+
+    @Update("UPDATE user_stats SET article_count = article_count - 1 WHERE user_id = #{authorId}")
+    int decrementArticleCount(long authorId);
 }

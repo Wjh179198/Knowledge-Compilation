@@ -39,4 +39,12 @@ public class KafkaConstant {
     public static final Short ARTICLE_FAVORITE_TOPIC_REPLICA_NUM = 1;
 
     public static final String ARTICLE_FAVORITE_TOPIC_GROUP_NAME = "article_favorite_topic_group";
+
+    public static final String ARTICLE_DELETE_TOPIC_NAME = "article_delete_topic";
+
+    public static final Integer ARTICLE_DELETE_TOPIC_PARTITION_NUM = 3;
+
+    public static final Short ARTICLE_DELETE_TOPIC_REPLICA_NUM = 1;
+
+    public static final String ARTICLE_DELETE_TOPIC_GROUP_NAME = "article_delete_topic_group";
 }

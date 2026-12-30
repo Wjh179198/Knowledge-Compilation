@@ -62,4 +62,15 @@ public class KafkaTopicConfig {
                 KafkaConstant.ARTICLE_FAVORITE_TOPIC_PARTITION_NUM,
                 KafkaConstant.ARTICLE_FAVORITE_TOPIC_REPLICA_NUM);
     }
+
+    /**
+     * 创建文章删除主题
+     * @return NewTopic
+     */
+    @Bean
+    public NewTopic articleDeleteTopic() {
+        return new NewTopic(KafkaConstant.ARTICLE_DELETE_TOPIC_NAME,
+                KafkaConstant.ARTICLE_DELETE_TOPIC_PARTITION_NUM,
+                KafkaConstant.ARTICLE_DELETE_TOPIC_REPLICA_NUM);
+    }
 }

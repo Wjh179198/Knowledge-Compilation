@@ -10,6 +10,7 @@ import com.wjh.knowledge.compilation.user.mapper.UserAccountMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserFollowMapper;
 import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
 import com.wjh.knowledge.compilation.user.result.Result;
+import com.wjh.knowledge.compilation.user.service.UserService;
 import com.wjh.knowledge.compilation.user.vo.client.UserAccountVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -17,9 +18,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
 
 /** 仅供 Article 服务通过服务发现调用，不经过公开网关。 */
 @RestController
@@ -35,6 +36,8 @@ public class ArticleAudienceController {
     private final UserStatsMapper userStatsMapper;
 
     private final ActivityEventMapper activityEventMapper;
+
+    private final UserService userService;
 
     @GetMapping("/internal/users/{authorId}/article-author")
     public Map<String, String> articleAuthor(@PathVariable("authorId") long authorId) {
@@ -66,6 +69,14 @@ public class ArticleAudienceController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void incrementArticleCount(@PathVariable("authorId") long authorId) {
         if (userStatsMapper.incrementArticleCount(authorId) != 1) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "作者统计记录不存在");
+        }
+    }
+
+    @PostMapping("/internal/users/{authorId}/article-count/decrement")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void decrementArticleCount(@PathVariable("authorId") long authorId) {
+        if (userStatsMapper.decrementArticleCount(authorId) != 1) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "作者统计记录不存在");
         }
     }
@@ -120,5 +131,10 @@ public class ArticleAudienceController {
         userAccountVO.setNickname(user.getNickname());
         userAccountVO.setAvatarUrl(user.getAvatarUrl());
         return Result.success(userAccountVO, "用户信息获取成功");
+    }
+
+    @GetMapping("/internal/users/{userId}/followers")
+    public Result<List<Long>> getFollowers(@PathVariable("userId") Long userId) {
+        return Result.success(userService.getFollowers(userId), "用户关注列表获取成功");
     }
 }

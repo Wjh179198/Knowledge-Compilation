@@ -6,6 +6,8 @@ import com.wjh.knowledge.compilation.article.dto.ArticleAudiencePage;
 import com.wjh.knowledge.compilation.article.entity.Article;
 import com.wjh.knowledge.compilation.article.mapper.ArticleMapper;
 import com.wjh.knowledge.compilation.article.mapper.ArticleStatsMapper;
+import com.wjh.knowledge.compilation.article.result.Result;
+import com.wjh.knowledge.compilation.article.vo.kafka.ArticleDeleteVO;
 import com.wjh.knowledge.compilation.article.vo.kafka.ArticleToElasticsearchVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.connection.ReturnType;
@@ -119,5 +121,28 @@ public class ArticlePublicationService {
             throw new IllegalStateException("文章收藏数无效 articleId=" + articleId);
         }
         searchIndex.updateFavoriteCount(Long.toString(articleId), count);
+    }
+
+    public void syncDelete (ArticleDeleteVO articleDeleteVO) {
+        try {
+            searchIndex.deleteArticle(articleDeleteVO.getArticleId());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        if (articleDeleteVO.getIsVerified()) {
+            redis.opsForSet().remove(RedisKeyConstant.VERIFIED_AUTHOR_ARTICLES_KEY + articleDeleteVO.getAuthorId(), articleDeleteVO.getArticleId());
+        } else {
+            Result<List<Long>> result = users.getFollowers(Long.valueOf(articleDeleteVO.getAuthorId()));
+            List<Long> followers = result.getData();
+            if (followers != null && !followers.isEmpty()) {
+                redis.executePipelined((RedisCallback<Object>) connection -> {
+                    for (Long follower : followers) {
+                        byte[] key = (RedisKeyConstant.USER_FOLLOW_ARTICLE_KEY + follower).getBytes(StandardCharsets.UTF_8);
+                        connection.zRem(key, articleDeleteVO.getArticleId().getBytes(StandardCharsets.UTF_8));
+                    }
+                    return null;
+                });
+            }
+        }
     }
 }

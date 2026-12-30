@@ -49,4 +49,5 @@ public interface UserService {
 
     Map<String, Long> readAllNotifications();
 
+    List<Long> getFollowers(Long userId);
 }

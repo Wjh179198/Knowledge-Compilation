@@ -41,4 +41,7 @@ public interface ArticleService {
     ArticleFeedVO getArticleCollections(Long userId, Integer size, String cursor) throws IOException;
 
     ArticleFeedVO getArticleLikedArticles(Long userId, Integer size, String cursor) throws IOException;
+
+    void deleteArticle(Long articleId);
+
 }

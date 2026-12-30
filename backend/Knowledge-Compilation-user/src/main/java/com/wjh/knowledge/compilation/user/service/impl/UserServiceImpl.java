@@ -735,6 +735,12 @@ public class UserServiceImpl implements UserService {
         return Collections.singletonMap("unreadCount", notificationMapper.countUnread(userId));
     }
 
+    @Override
+    public List<Long> getFollowers(Long userId) {
+        List<UserFollow> userFollowList = userFollowMapper.selectList(new QueryWrapper<UserFollow>().eq("followee_id", userId));
+        return userFollowList.stream().map(UserFollow::getFollowerId).collect(Collectors.toList());
+    }
+
     // 仅信任完整回填后设置过期时间的集合。旧版本遗留的永久集合在首次读取时重建。
     private boolean cacheReady(String key) {
         Long ttl = stringRedisTemplate.getExpire(key);

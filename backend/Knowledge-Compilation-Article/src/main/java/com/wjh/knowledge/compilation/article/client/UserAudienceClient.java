@@ -27,6 +27,9 @@ public interface UserAudienceClient {
     @PostMapping("/internal/users/{authorId}/article-count/increment")
     void incrementArticleCount(@PathVariable("authorId") long authorId);
 
+    @PostMapping("/internal/users/{authorId}/article-count/decrement")
+    void decrementArticleCount(@PathVariable("authorId") long authorId);
+
     @PostMapping("/internal/users/addActivity")
     Result<Long> insertActivity (@RequestBody ActivityEvent activityEvent);
 
@@ -36,4 +39,7 @@ public interface UserAudienceClient {
 
     @GetMapping("/internal/users/{userId}/info")
     Result<UserAccountVO> getUserInfo(@PathVariable("userId") Long userId);
+
+    @GetMapping("/internal/users/{userId}/followers")
+    Result<List<Long>> getFollowers(@PathVariable("userId") Long userId);
 }
