@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -18,6 +19,9 @@ public class NotificationMessage {
 
     // 通知接收者ID
     private Long receiverUserId;
+
+    // 提及的用户ID列表
+    private List<String> mentions;
 
     // 通知类型
     private Integer notificationType;

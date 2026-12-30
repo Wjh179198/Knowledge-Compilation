@@ -321,6 +321,9 @@ public class ArticleServiceImpl implements ArticleService {
             log.warn("评论内容为空: {}", articleId);
             throw new RuntimeException("评论内容为空");
         }
+        if (!checkComment(articleCommentDTO)) {
+            throw new RuntimeException("评论格式错误");
+        }
         String parentCommentId = articleCommentDTO.getParentCommentId();
         ArticleComment parentComment = null;
         if (parentCommentId != null) {
@@ -371,10 +374,21 @@ public class ArticleServiceImpl implements ArticleService {
         events.publishEvent(articleComment);
         // 发送通知
         Long receiverUserId = parentComment != null ? parentComment.getAuthorId() : article.getAuthorId();
-        if (!receiverUserId.equals(UserContext.getUserContext().getId())) {
+        List<String> mentions = articleCommentDTO.getMentions() != null && !articleCommentDTO.getMentions().isEmpty()
+                ? articleCommentDTO.getMentions().stream().map(ArticleCommentDTO.Mentions::getUserId).collect(Collectors.toList()) : Collections.emptyList();
+        boolean selfTarget = receiverUserId.equals(articleComment.getAuthorId());
+        if (!selfTarget || !mentions.isEmpty()) {
+            // 自评或自回复只通知被提及的好友，首位好友的 ID 同时用作 Kafka 消息键。
+            int type = parentComment != null ? NotificationTypeEnum.COMMENT_REPLY.code : NotificationTypeEnum.ARTICLE_COMMENT.code;
+            if (selfTarget) {
+                receiverUserId = Long.valueOf(mentions.get(0));
+                type = NotificationTypeEnum.MENTION_COMMENT.code;
+                mentions = mentions.subList(1, mentions.size());
+            }
             events.publishEvent(NotificationMessage.builder().eventId(insertActivity.getData())
-                    .notificationType(parentComment != null ? NotificationTypeEnum.COMMENT_REPLY.code : NotificationTypeEnum.ARTICLE_COMMENT.code)
+                    .notificationType(type)
                     .receiverUserId(receiverUserId)
+                    .mentions(mentions)
                     .createdAt(articleComment.getCreatedAt()).build());
         }
         ArticleCommentVO articleCommentVO = ArticleCommentVO.builder().id(articleComment.getId().toString())
@@ -923,6 +937,30 @@ public class ArticleServiceImpl implements ArticleService {
         kafkaTemplate.send(KafkaConstant.NOTIFICATION_TOPIC_NAME, notificationMessage.getReceiverUserId().toString(), JSON.toJSONString(notificationMessage))
                 .addCallback(result -> {}, error -> log.error("通知消息发送失败 eventId={} receiverUserId={}",
                         notificationMessage.getEventId(), notificationMessage.getReceiverUserId(), error));
+    }
+
+    private boolean checkComment (ArticleCommentDTO articleCommentDTO) {
+        int length = articleCommentDTO.getContent().length();
+        if (length == 0 || length > 1000) {
+            return false;
+        }
+        List<ArticleCommentDTO.Mentions> mentions = articleCommentDTO.getMentions();
+        Set<String> mentionSet = new HashSet<>();
+        if (mentions != null && !mentions.isEmpty()) {
+            if (mentions.size() > 5) {
+                return false;
+            }
+            for (ArticleCommentDTO.Mentions mention : mentions) {
+                if (mention.getUserId().equals(UserContext.getUserContext().getId().toString())) {
+                    return false;
+                }
+                if (mentionSet.contains(mention.getUserId())) {
+                    return false;
+                }
+                mentionSet.add(mention.getUserId());
+            }
+        }
+        return true;
     }
 
 

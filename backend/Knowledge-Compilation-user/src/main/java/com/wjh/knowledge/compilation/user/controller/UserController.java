@@ -317,4 +317,13 @@ public class UserController {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
         }
     }
+
+    @GetMapping("/mutual-follows")
+    public Result<UserMutualVO> getMutualFollows (@RequestParam Integer size, @RequestParam(required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        return Result.success(userService.getMutualFollows(size, cursor), "查询成功");
+    }
+
 }

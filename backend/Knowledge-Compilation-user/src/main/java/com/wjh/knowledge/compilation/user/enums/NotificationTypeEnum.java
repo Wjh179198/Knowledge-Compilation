@@ -7,7 +7,8 @@ public enum NotificationTypeEnum {
     COMMENT_LIKE(3, "评论点赞"),
     ARTICLE_LIKE(4, "文章点赞"),
     ARTICLE_FAVORITE(5, "文章收藏"),
-    ARTICLE_COMMENT(6, "文章评论");
+    ARTICLE_COMMENT(6, "文章评论"),
+    MENTION_COMMENT(7, "提及评论");
 
     public final int code;
     public final String description;

@@ -26,6 +26,7 @@ import com.wjh.knowledge.compilation.user.vo.kafka.NotificationMessage;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserToElasticsearchVO;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang.StringUtils;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
@@ -628,21 +629,44 @@ public class UserServiceImpl implements UserService {
     @Override
     public void listenNotification(ConsumerRecord<String, String> record) {
         NotificationMessage message = JSON.parseObject(record.value(), NotificationMessage.class);
-        Long userId = message.getReceiverUserId();
-        Notification notification = Notification.builder()
-                .notificationType(message.getNotificationType()).receiverUserId(userId)
-                .eventId(message.getEventId()).createdAt(message.getCreatedAt()).build();
+        Map<Long, Integer> recipients = new LinkedHashMap<>();
+        if (message.getReceiverUserId() != null) {
+            recipients.put(message.getReceiverUserId(), message.getNotificationType());
+        }
+        if (message.getMentions() != null) {
+            for (String mention : message.getMentions()) {
+                // 同一人重复被提及或同时收到评论、回复时，只发一条提及通知。
+                recipients.put(Long.parseLong(mention), NotificationTypeEnum.MENTION_COMMENT.code);
+            }
+        }
+        if (recipients.isEmpty()) throw new IllegalArgumentException("通知消息缺少接收者");
+        List<Notification> notifications = new ArrayList<>(recipients.size());
+        recipients.forEach((userId, type) -> notifications.add(Notification.builder()
+                .receiverUserId(userId).notificationType(type)
+                .eventId(message.getEventId()).createdAt(message.getCreatedAt()).build()));
         try {
-            notificationMapper.insert(notification);
+            if (notifications.size() == 1) {
+                notificationMapper.insert(notifications.get(0));
+            } else {
+                notificationMapper.batchInsert(notifications);
+            }
         } catch (DuplicateKeyException duplicate) {
             return;
         }
+        for (Notification notification : notifications) {
+            publishUnreadNotification(notification);
+        }
+    }
+
+    private void publishUnreadNotification(Notification notification) {
+        Long userId = notification.getReceiverUserId();
+        Long notificationId = notification.getId();
         String key = RedisKeyConstant.USER_NOTIFICATION_KEY + userId;
         updateUnreadCache(key, () -> {
             // 缓存丢失时不能仅写入新通知，否则之前的未读会被漏计。
-            if (cacheReady(key)) stringRedisTemplate.opsForSet().add(key, notification.getId().toString());
+            if (cacheReady(key)) stringRedisTemplate.opsForSet().add(key, notificationId.toString());
         });
-        notificationStreams.publish(userId, notification.getId());
+        notificationStreams.publish(userId, notificationId);
     }
 
     @Override
@@ -739,6 +763,42 @@ public class UserServiceImpl implements UserService {
     public List<Long> getFollowers(Long userId) {
         List<UserFollow> userFollowList = userFollowMapper.selectList(new QueryWrapper<UserFollow>().eq("followee_id", userId));
         return userFollowList.stream().map(UserFollow::getFollowerId).collect(Collectors.toList());
+    }
+
+    @Override
+    public UserMutualVO getMutualFollows (Integer size, String cursor) {
+        Long currentUserId = UserContext.getUserContext().getId();
+        Set<String> followUserIds = stringRedisTemplate.opsForSet().members(RedisKeyConstant.USER_FOLLOW_KEY + currentUserId.toString());
+        if (followUserIds == null || followUserIds.isEmpty()) {
+            return UserMutualVO.builder().items(Collections.emptyList()).hasMore(false).nextCursor(null).build();
+        }
+        List<Long> followUserIdsList = followUserIds.stream().map(Long::parseLong).collect(Collectors.toList());
+        LambdaQueryWrapper<UserFollow> lambdaQueryWrapper = new LambdaQueryWrapper<>();
+        lambdaQueryWrapper.eq(UserFollow::getFolloweeId, currentUserId);
+        lambdaQueryWrapper.in(UserFollow::getFollowerId, followUserIdsList);
+        if (StringUtils.isNotBlank(cursor)) {
+            lambdaQueryWrapper.lt(UserFollow::getId, Long.parseLong(cursor));
+        }
+        lambdaQueryWrapper.orderByDesc(UserFollow::getId).last("LIMIT " + (size + 1));
+        List<UserFollow> userFollowList = userFollowMapper.selectList(lambdaQueryWrapper);
+        if (userFollowList == null || userFollowList.isEmpty()) {
+            return UserMutualVO.builder().items(Collections.emptyList()).hasMore(false).nextCursor(null).build();
+        }
+        List<Long> mutualUserIds = userFollowList.stream().map(UserFollow::getFollowerId).collect(Collectors.toList());
+        List<UserAccount> userAccountList = userAccountMapper.selectList(new QueryWrapper<UserAccount>().in("id", mutualUserIds));
+        if (userAccountList == null || userAccountList.isEmpty()) {
+            return UserMutualVO.builder().items(Collections.emptyList()).hasMore(false).nextCursor(null).build();
+        }
+        List<UserContextDTO> items = userAccountList.stream().map(userAccount -> UserContextDTO.builder().id(userAccount.getId())
+                .avatarUrl(userAccount.getAvatarUrl())
+                .nickname(userAccount.getNickname())
+                .isVerified(userAccount.getIsVerified() == 1).build()).collect(Collectors.toList());
+        boolean hasMore = items.size() > size;
+        if (hasMore) {
+            items.remove(items.size() - 1);
+        }
+        String nextCursor = hasMore ? String.valueOf(userFollowList.get(size - 1).getId()) : null;
+        return UserMutualVO.builder().items(items).hasMore(hasMore).nextCursor(nextCursor).build();
     }
 
     // 仅信任完整回填后设置过期时间的集合。旧版本遗留的永久集合在首次读取时重建。

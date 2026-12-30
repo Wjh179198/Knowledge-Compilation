@@ -27,4 +27,6 @@ public interface NotificationMapper extends BaseMapper<Notification> {
     @Select("SELECT id FROM notification WHERE receiver_user_id = #{userId} AND read_at IS NULL LIMIT #{limit}")
     List<Long> unreadIds(@Param("userId") long userId, @Param("limit") int limit);
 
+    void batchInsert(@Param("notifications") List<Notification> notifications);
+
 }
