@@ -1,0 +1,67 @@
+spring:
+  # 默认激活 dev 环境，运行配置未显式指定 profile 时兜底（可用 --spring.profiles.active=xxx 覆盖）
+  profiles:
+    active: dev
+  datasource:
+    username: ${knowledge-compilation-chat.datasource.username}
+    password: ${knowledge-compilation-chat.datasource.password}
+    url: jdbc:mysql://${knowledge-compilation-chat.datasource.host}:${knowledge-compilation-chat.datasource.port}/${knowledge-compilation-chat.datasource.database}?useSSL=false&connectTimeout=10000&serverTimezone=Asia/Shanghai
+    driver-class-name: ${knowledge-compilation-chat.datasource.driver-class-name}
+  redis:
+    host: ${knowledge-compilation-chat.redis.host}
+    port: ${knowledge-compilation-chat.redis.port}
+    database: ${REDIS_DATABASE:0}
+    password: ${REDIS_PASSWORD:}
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${knowledge-compilation-chat.cloud.nacos.discovery.server-addr}
+  application:
+    name: Knowledge-Compilation-Chat
+  elasticsearch:
+    host: ${knowledge-compilation-chat.elasticsearch.host}
+    port: ${knowledge-compilation-chat.elasticsearch.port}
+    scheme: ${knowledge-compilation-chat.elasticsearch.scheme}
+  kafka:
+    bootstrap-servers: ${knowledge-compilation-chat.kafka.bootstrap-servers}
+    listener:
+      ack-mode: manual_immediate
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: ${knowledge-compilation-chat.kafka.consumer.auto-offset-reset:earliest}
+      enable-auto-commit: ${knowledge-compilation-chat.kafka.consumer.enable-auto-commit:false}
+    producer:
+      key-serializer: ${knowledge-compilation-chat.kafka.producer.key-serializer}
+      value-serializer: ${knowledge-compilation-chat.kafka.producer.value-serializer}
+      acks: ${knowledge-compilation-chat.kafka.producer.acks}
+  threadpool:
+    coreSize: ${knowledge-compilation-chat.threadpool.coreSize}
+    maxSize: ${knowledge-compilation-chat.threadpool.maxSize}
+    keepAliveTime: ${knowledge-compilation-chat.threadpool.keepAliveTime}
+
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-value: 1 #逻辑删除值
+      logic-not-delete-value: 0 #逻辑未删除值
+
+server:
+  port: 8082
+
+chat:
+  user-service-url: ${CHAT_USER_SERVICE_URL:}
+  allowed-origins: ${CHAT_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  token-idle-minutes: ${CHAT_TOKEN_IDLE_MINUTES:30}
+
+feign:
+  client:
+    config:
+      Knowledge-Compilation-User:
+        connectTimeout: 1500
+        readTimeout: 3000
+

@@ -24,6 +24,16 @@ spring:
           uri: ${knowledge-compilation-gateway.cloud.gateway.article-uri:lb://Knowledge-Compilation-Article}
           predicates:
             - Path=${knowledge-compilation-gateway.cloud.gateway.article-path:/knowledge/compilation/article/**}
+        # 私聊路径位于 user/** 下，必须在用户服务之前匹配。
+        - id: knowledge-compilation-chat-ws
+          uri: ${CHAT_WS_URI:lb:ws://Knowledge-Compilation-Chat}
+          predicates:
+            - Path=/knowledge/compilation/user/chat/ws
+            - Header=Upgrade, (?i)websocket
+        - id: knowledge-compilation-chat
+          uri: ${CHAT_URI:lb://Knowledge-Compilation-Chat}
+          predicates:
+            - Path=/knowledge/compilation/user/chat/**
         - id: knowledge-compilation-user
           uri: ${knowledge-compilation-gateway.cloud.gateway.user-uri}
           predicates:

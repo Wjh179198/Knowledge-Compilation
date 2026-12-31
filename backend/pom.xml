@@ -13,5 +13,6 @@
         <module>Knowledge-Compilation-GateWay</module>
         <module>Knowledge-Compilation-user</module>
         <module>Knowledge-Compilation-Article</module>
+        <module>Knowledge-Compilation-Chat</module>
     </modules>
 </project>

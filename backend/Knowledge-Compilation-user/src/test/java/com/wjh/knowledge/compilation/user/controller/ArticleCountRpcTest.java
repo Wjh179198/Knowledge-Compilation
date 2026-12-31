@@ -19,6 +19,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 public class ArticleCountRpcTest {
     @Test
+    public void onlyActiveAuthorsExposePublicProfileFields() {
+        UserAccountMapper accounts = mock(UserAccountMapper.class);
+        UserAccount author = new UserAccount();
+        author.setNickname("知集作者");
+        author.setAccountStatus(1);
+        author.setPhone("private");
+        when(accounts.selectById(7L)).thenReturn(author);
+        ArticleAudienceController controller = new ArticleAudienceController(accounts, null, null, null);
+        java.util.Map<String, String> profile = controller.articleAuthor(7L);
+        org.junit.Assert.assertEquals("知集作者", profile.get("nickname"));
+        assertTrue(profile.keySet().stream().allMatch(key -> key.equals("nickname") || key.equals("avatarUrl")));
+        author.setAccountStatus(2);
+        assertTrue(controller.articleAuthor(7L).isEmpty());
+    }
+
+    @Test
+    public void listsVerifiedFolloweesForViewer() throws Exception {
+        UserFollowMapper follows = mock(UserFollowMapper.class);
+        when(follows.verifiedFollowees(7L)).thenReturn(java.util.Collections.singletonList(9L));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new ArticleAudienceController(null, follows, null, null)).build();
+        mvc.perform(get("/internal/users/7/verified-followees")).andExpect(content().string("[9]"));
+    }
+
+    @Test
     public void readsCurrentCountAndDistinguishesMissingStatsFromZero() throws Exception {
         UserStatsMapper stats = mock(UserStatsMapper.class);
         when(stats.getArticleCount(7L)).thenReturn(0L, 3000000000L);

@@ -102,6 +102,11 @@ public class TokenValidateGatewayFilterFactory
 
     private boolean allowsAnonymous(ServerHttpRequest request) {
         if (HttpMethod.GET.equals(request.getMethod())) {
+            // 浏览器 WebSocket 由 Chat 在首帧验证令牌，其他 GET 仍需原有鉴权。
+            if ("/knowledge/compilation/user/chat/ws".equals(request.getURI().getRawPath())
+                    && "websocket".equalsIgnoreCase(request.getHeaders().getUpgrade())) {
+                return true;
+            }
             return ARTICLE_DETAIL_PATH.matcher(request.getURI().getRawPath()).matches()
                     && !request.getHeaders().containsKey(HttpHeaders.AUTHORIZATION);
         }

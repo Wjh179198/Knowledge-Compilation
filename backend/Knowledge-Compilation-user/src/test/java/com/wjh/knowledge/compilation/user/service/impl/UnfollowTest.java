@@ -1,6 +1,8 @@
 package com.wjh.knowledge.compilation.user.service.impl;
 
 import com.alibaba.fastjson.JSON;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.wjh.knowledge.compilation.user.client.ArticleClient;
 import com.wjh.knowledge.compilation.user.constant.KafkaConstant;
 import com.wjh.knowledge.compilation.user.context.UserContext;
@@ -16,6 +18,7 @@ import com.wjh.knowledge.compilation.user.mapper.UserStatsMapper;
 import com.wjh.knowledge.compilation.user.result.Result;
 import com.wjh.knowledge.compilation.user.vo.FollowResponseVO;
 import com.wjh.knowledge.compilation.user.vo.client.ArticleVO;
+import com.wjh.knowledge.compilation.user.vo.kafka.NotificationMessage;
 import com.wjh.knowledge.compilation.user.vo.kafka.UserFollowVO;
 import org.junit.After;
 import org.junit.Before;
@@ -32,12 +35,15 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
 import org.springframework.util.concurrent.SettableListenableFuture;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -74,6 +80,12 @@ public class UnfollowTest {
         when(accounts.selectById(2L)).thenReturn(author);
         when(accounts.selectOne(any())).thenReturn(author);
         when(accounts.selectCount(any())).thenReturn(1);
+        AtomicLong ids = new AtomicLong(100);
+        when(activities.insert(any(ActivityEvent.class))).thenAnswer(call -> {
+            ActivityEvent event = call.getArgument(0);
+            event.setId(ids.incrementAndGet());
+            return 1;
+        });
         when(kafka.send(anyString(), anyString(), anyString())).thenReturn(new SettableListenableFuture<>());
         when(redis.opsForSet()).thenReturn(sets);
         when(redis.opsForZSet()).thenReturn(inbox);
@@ -104,7 +116,48 @@ public class UnfollowTest {
         assertEquals(Integer.valueOf(3), activity.getValue().getTargetType());
         assertEquals(Long.valueOf(1L), activity.getValue().getActorUserId());
         assertEquals(Long.valueOf(2L), activity.getValue().getTargetId());
+        assertEquals(Integer.valueOf(0), activity.getValue().getIsDeleted());
         verifyCommittedMessage("1");
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(kafka).send(eq(KafkaConstant.NOTIFICATION_TOPIC_NAME), eq("2"), payload.capture());
+        NotificationMessage notice = JSON.parseObject(payload.getValue(), NotificationMessage.class);
+        assertEquals(activity.getValue().getId(), notice.getEventId());
+        assertEquals(Long.valueOf(2L), notice.getReceiverUserId());
+        assertEquals(Integer.valueOf(1), notice.getNotificationType());
+        assertNotNull(notice.getCreatedAt());
+    }
+
+    @Test
+    public void rolledBackFollowSendsNothing() {
+        service.follow(2L);
+        TransactionSynchronizationUtils.triggerAfterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+        verifyZeroInteractions(kafka);
+    }
+
+    @Test
+    public void duplicateFollowRegistersNoNotification() {
+        when(follows.selectCount(any())).thenReturn(1);
+        try {
+            service.follow(2L);
+            fail("应拒绝重复关注");
+        } catch (RuntimeException expected) {
+            assertTrue(expected.getMessage().contains("重复关注"));
+        }
+        assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
+        verifyZeroInteractions(activities, kafka);
+    }
+
+    @Test
+    public void refollowUsesANewNotificationEvent() {
+        when(follows.delete(any())).thenReturn(1);
+        service.follow(2L);
+        service.unfollow(2L);
+        service.follow(2L);
+        TransactionSynchronizationUtils.triggerAfterCommit();
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        verify(kafka, times(2)).send(eq(KafkaConstant.NOTIFICATION_TOPIC_NAME), eq("2"), payload.capture());
+        assertEquals(Long.valueOf(101L), JSON.parseObject(payload.getAllValues().get(0), NotificationMessage.class).getEventId());
+        assertEquals(Long.valueOf(102L), JSON.parseObject(payload.getAllValues().get(1), NotificationMessage.class).getEventId());
     }
 
     @Test
@@ -117,8 +170,27 @@ public class UnfollowTest {
         service.unfollow(2L);
         verify(stats).changeFollowerCount(2L, -1);
         verify(stats).changeFollowingCount(1L, -1);
-        verify(activities).delete(any());
+        verify(activities).markDeleted(1L, 7, 3, 2L);
+        verify(activities, never()).delete(any());
         verifyCommittedMessage("0");
+        verify(kafka, never()).send(eq(KafkaConstant.NOTIFICATION_TOPIC_NAME), anyString(), anyString());
+    }
+
+    @Test
+    public void activityPagesExcludeDeletedRowsEvenForOwner() {
+        new MybatisConfiguration().addMapper(ActivityEventMapper.class);
+        when(accounts.selectById(1L)).thenReturn(author);
+        when(activities.selectList(any())).thenReturn(Collections.emptyList());
+        service.getUserActivities(1L, null, 20);
+        service.getUserActivities(2L, 99L, 20);
+        ArgumentCaptor<LambdaQueryWrapper> queries = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(activities, times(2)).selectList(queries.capture());
+        for (LambdaQueryWrapper query : queries.getAllValues()) {
+            assertTrue(query.getSqlSegment().contains("is_deleted"));
+            assertTrue(query.getParamNameValuePairs().containsValue(0));
+        }
+        assertFalse(queries.getAllValues().get(0).getSqlSegment().contains("visibility"));
+        assertTrue(queries.getAllValues().get(1).getSqlSegment().contains("visibility"));
     }
 
     @Test
@@ -130,7 +202,8 @@ public class UnfollowTest {
         service.sync(message("0"));
         verify(service, times(2)).syncFollowerCount(2L, 3L);
         verify(sets, times(2)).add("user:follow:1", "2");
-        verify(sets, never()).remove(anyString(), any());
+        verify(sets, never()).remove(eq("user:follow:1"), any());
+        verify(sets, times(2)).remove("user:follow:verified:1", "2");
         long score = article.getPublishTime().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
         verify(redis, times(2)).execute(any(RedisScript.class), eq(Collections.singletonList("user:follow:article:1")),
                 eq(Long.toString(score)), eq("81"));
@@ -161,6 +234,7 @@ public class UnfollowTest {
                 .thenReturn(Result.success(Collections.singletonList(ArticleVO.builder().articleId("80").build()), "ok"));
         service.sync(message("1"));
         verify(sets).remove("user:follow:1", "2");
+        verify(sets).remove("user:follow:verified:1", "2");
         verify(inbox).remove("user:follow:article:1", "80");
         verifyZeroInteractions(activities);
     }
@@ -168,12 +242,24 @@ public class UnfollowTest {
     @Test
     public void verifiedAuthorNeverBackfillsOrChecksReverseFollow() throws Exception {
         author.setIsVerified(1);
+        when(redis.hasKey("user:follow:verified:1")).thenReturn(true);
         when(follows.selectCount(any())).thenReturn(1);
         service.sync(message("1"));
         verify(follows).selectCount(any());
         verify(sets).add("user:follow:1", "2");
+        verify(sets).add("user:follow:verified:1", "2");
         verifyZeroInteractions(articles, inbox);
         verify(redis, never()).execute(any(RedisScript.class), anyList(), any());
+    }
+
+    @Test
+    public void coldVerifiedSetIncludesExistingAuthors() throws Exception {
+        author.setIsVerified(1);
+        when(follows.selectCount(any())).thenReturn(1);
+        when(redis.hasKey("user:follow:verified:1")).thenReturn(false);
+        when(follows.verifiedFollowees(1L)).thenReturn(java.util.Arrays.asList(2L, 9L));
+        service.sync(message("1"));
+        verify(sets).add("user:follow:verified:1", "2", "9");
     }
 
     @Test

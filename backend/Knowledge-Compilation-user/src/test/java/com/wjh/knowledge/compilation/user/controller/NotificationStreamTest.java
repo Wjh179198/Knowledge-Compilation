@@ -85,6 +85,15 @@ public class NotificationStreamTest {
 
     @Test
     public void kafkaDeliversOnceToAllMatchingTabsWithDatabaseUnreadCount() throws Exception {
+        verifyNotificationDelivery(6, true);
+    }
+
+    @Test
+    public void followNotificationReachesAllTabsOnceWithoutUnreadCache() throws Exception {
+        verifyNotificationDelivery(1, false);
+    }
+
+    private void verifyNotificationDelivery(int notificationType, boolean cacheReady) throws Exception {
         MvcResult first = open(7, "session");
         MvcResult second = open(7, "session");
         MvcResult other = open(8, "other");
@@ -98,18 +107,22 @@ public class NotificationStreamTest {
         ReflectionTestUtils.setField(listener, "userService", userService);
         when(mapper.insert(any(Notification.class))).thenAnswer(call -> {
             Notification row = call.getArgument(0);
+            assertEquals(Integer.valueOf(notificationType), row.getNotificationType());
+            assertEquals(Long.valueOf(7L), row.getReceiverUserId());
+            assertEquals(Long.valueOf(99L), row.getEventId());
             row.setId(9007199254740993L);
             return 1;
         }).thenThrow(new DuplicateKeyException("duplicate"));
-        when(redis.getExpire("user:notification:7")).thenReturn(60L);
+        when(redis.getExpire("user:notification:7")).thenReturn(cacheReady ? 60L : -2L);
         when(mapper.countUnread(7L)).thenReturn(3L);
         Acknowledgment ack = mock(Acknowledgment.class);
         ConsumerRecord<String, String> record = new ConsumerRecord<>("notification_topic", 0, 1L, "7",
-                "{\"receiverUserId\":7,\"eventId\":99,\"notificationType\":6,\"createdAt\":\"2026-12-27T18:28:49.830\"}");
+                "{\"receiverUserId\":7,\"eventId\":99,\"notificationType\":" + notificationType
+                        + ",\"createdAt\":\"2026-12-27T18:28:49.830\"}");
         listener.listenNotification(record, ack);
         listener.listenNotification(record, ack);
         verify(ack, times(2)).acknowledge();
-        verify(unread).add("user:notification:7", "9007199254740993");
+        verify(unread, times(cacheReady ? 1 : 0)).add("user:notification:7", "9007199254740993");
         verify(mapper).countUnread(7L);
         String frames = first.getResponse().getContentAsString();
         assertEquals(frames, second.getResponse().getContentAsString());
