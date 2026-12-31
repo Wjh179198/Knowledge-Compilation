@@ -5,6 +5,9 @@ import ArticleEditor from './ArticleEditor.vue';
 import ArticleDetail from './ArticleDetail.vue';
 import FollowingFeed from './FollowingFeed.vue';
 import NotificationCenter from './NotificationCenter.vue';
+import ChatCenter from './ChatCenter.vue';
+import { readChat } from './chat.js';
+import { useChatSocket } from './chatSocket.js';
 import { useNotifications } from './notifications.js';
 import { readArticleId } from './article.js';
 import SiteSearch from './SiteSearch.vue';
@@ -31,7 +34,8 @@ const articleId = ref(readArticleId(window.location.hash));
 const writing = ref(window.location.hash === '#/write');
 const following = ref(window.location.hash === '#/following');
 const messages = ref(window.location.hash === '#/notifications');
-const homeActive = computed(() => !profilePage.value && !writing.value && !following.value && !articleId.value && !messages.value);
+const chat = ref(readChat(window.location.hash));
+const homeActive = computed(() => !profilePage.value && !writing.value && !following.value && !articleId.value && !messages.value && !chat.value);
 const editorOwner = ref(null);
 watch(() => user.value?.id, id => {
   if (id) editorOwner.value = id;
@@ -43,6 +47,7 @@ function articleDeleted() {
   window.location.replace('#/');
 }
 function syncProfile() {
+  chat.value = readChat(window.location.hash);
   messages.value = window.location.hash === '#/notifications';
   following.value = window.location.hash === '#/following';
   articleId.value = readArticleId(window.location.hash);
@@ -53,6 +58,7 @@ function syncProfile() {
 }
 const token = ref('');
 const { unread, revision, lastRead, refreshCount, updateCount } = useNotifications(token, clearSession);
+const chatSocket = useChatSocket(token, user, clearSession);
 const sessionKey = 'knowledge-compilation:access-token';
 let sessionVersion = 0;
 const loggingOut = ref(false);
@@ -217,6 +223,13 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
           </svg>
           消息<span v-if="unread" class="unread-badge">{{ unread > 99 ? '99+' : unread }}</span>
         </a>
+        <a href="#/chat" class="messages-link" :class="{ 'nav-current': chat }"
+           :aria-current="chat ? 'page' : undefined">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M7 9h10M7 13h6"/>
+          </svg>
+          私聊
+        </a>
       </nav>
       <div class="account-actions">
         <a v-if="!writing" class="write-link" href="#/write">写文章</a>
@@ -237,7 +250,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
       </div>
     </header>
 
-    <main class="home-content">
+    <main class="home-content" :class="{ 'chat-page': chat }">
       <template v-if="writing">
         <section v-if="!user?.id" class="empty-state">
           <h1>{{ restoring ? '正在读取账号…' : '登录后即可写文章' }}</h1>
@@ -255,6 +268,14 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
                 @edit="openSettings('profile')" @unauthorized="clearSession" />
       <FollowingFeed v-else-if="following" :token="token" :restoring="restoring"
                      @request-login="openAuth" @unauthorized="clearSession" />
+      <template v-else-if="chat">
+        <section v-if="!user?.id" class="empty-state">
+          <h1>{{ restoring ? '正在读取账号…' : '登录后与互关好友私聊' }}</h1>
+          <button v-if="!restoring" class="button primary" @click="openAuth">登录 / 注册</button>
+        </section>
+        <ChatCenter v-else :key="user.id" :token="token" :viewer="user" :peer-id="chat.peerId"
+                    :socket="chatSocket" @unauthorized="clearSession" />
+      </template>
       <NotificationCenter v-else-if="messages" :token="token" :restoring="restoring" :unread="unread"
                           :revision="revision" :last-read="lastRead" @request-login="openAuth" @unauthorized="clearSession"
                           @refresh-count="refreshCount" @update-count="updateCount" />

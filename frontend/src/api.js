@@ -1,5 +1,6 @@
 import { validAvatarUrl } from './validation.js';
 import { validMentions } from './mentions.js';
+import { chatApi } from './chat.js';
 
 const BASE = '/knowledge/compilation/user';
 const ARTICLE_BASE = '/knowledge/compilation/article';
@@ -123,6 +124,7 @@ export function createApi(fetcher = globalThis.fetch) {
     return data;
   }
   return {
+    ...chatApi(request, ApiError),
     uploadImage,
     articleReactions: (token, id) => articleReaction(token, id, 'reactions'),
     setArticleLike: (token, id, enabled) => articleReaction(token, id, 'like', enabled),

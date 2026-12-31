@@ -10,6 +10,15 @@
 .site-header nav a:not(.nav-current) { color: var(--muted); }
 .site-header nav a:hover { color: var(--accent); }
 .messages-link { gap: 5px; }
+.home-content.chat-page { margin: 28px auto; }
+@media(max-width: 860px) {
+  .site-header nav .messages-link svg { display: none; }
+  .site-shell .site-header nav { gap: 14px; }
+}
+@media(max-width: 740px) {
+  .site-shell .site-header nav { justify-content: space-between; gap: 4px; }
+  .home-content.chat-page { margin: 12px auto; }
+}
 .unread-badge { color: white; background: var(--accent); border-radius: 12px; min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 18px; text-align: center; }
 @media (min-width:741px) and (max-width:1000px) {
   .site-shell .site-header { gap: 20px; }

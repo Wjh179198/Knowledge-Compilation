@@ -3,6 +3,7 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import { api, FollowRelationship } from './api.js';
 import { profileUrl } from './profileRoute.js';
 import { articleUrl } from './article.js';
+import { chatUrl } from './chat.js';
 import ArticleList from './ArticleList.vue';
 import { validAvatarUrl } from './validation.js';
 
@@ -238,10 +239,13 @@ onUnmounted(() => { active = false; generation++; });
             <p>{{ profile.bio || '还没有填写个人简介' }}</p>
           </div>
           <button v-if="self" class="button subtle" @click="emit('edit')">编辑资料</button>
-          <button v-else-if="canFollow" class="button" :class="following ? 'subtle' : 'primary'"
-                  :disabled="changing" @click="changeFollow">
-            {{ changing ? '处理中…' : following ? '取消关注' : home.relationship === 'FOLLOWER' ? '回关' : '关注' }}
-          </button>
+          <div v-else-if="canFollow" class="profile-actions">
+            <a v-if="home.relationship === 'MUTUAL'" class="button primary" :href="chatUrl(id)">发私信</a>
+            <button class="button" :class="following ? 'subtle' : 'primary'"
+                    :disabled="changing" @click="changeFollow">
+              {{ changing ? '处理中…' : following ? '取消关注' : home.relationship === 'FOLLOWER' ? '回关' : '关注' }}
+            </button>
+          </div>
         </div>
         <p v-if="infoError || followError" class="warning" role="alert">{{ infoError || followError }}
           <button v-if="infoError" @click="loadProfile">重试</button>
@@ -342,6 +346,7 @@ onUnmounted(() => { active = false; generation++; });
 .cover { display: block; width: 100%; height: 104px; }
 .profile-body, .person { display: flex; gap: 20px; align-items: center; }
 .profile-body { padding: 18px 32px 22px; }
+.profile-actions { display: flex; gap: 8px; }
 .portrait { position: relative; display: grid; place-items: center; overflow: hidden; flex: none;
   width: 48px; height: 48px; color: var(--accent); border-radius: 50%; background: #faede5; font-weight: 600; }
 .portrait img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -387,7 +392,8 @@ li + li { border-top: 1px solid var(--line); }
   .profile-body { padding: 0 18px 18px; display: grid; grid-template-columns: 1fr auto; gap: 10px; }
   .cover { height: 84px; }
   .profile-body .portrait { width: 78px; height: 78px; margin-top: -30px; }
-  .profile-body button { grid-column: 2; grid-row: 1; padding: 7px 12px; margin-top: 10px; }
+  .profile-body > button, .profile-actions { grid-column: 2; grid-row: 1; margin-top: 10px; }
+  .profile-body .button { padding: 7px 10px; }
   .intro { grid-column: 1 / -1; }
   h1 { font-size: 21px; }
   .stats strong { display: block; margin: 0; font-size: 17px; }
