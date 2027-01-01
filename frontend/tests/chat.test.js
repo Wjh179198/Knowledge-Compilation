@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { effectScope, nextTick, ref } from 'vue';
-import { createApi } from '../src/api.js';
+import { api, createApi } from '../src/api.js';
 import { chatUrl, readChat, mergeMessages, newMessageId } from '../src/chat.js';
 import { useChatSocket } from '../src/chatSocket.js';
 
@@ -36,7 +36,7 @@ test('会话及双向消息游标保留长 ID，所有请求携带 Bearer', asyn
     assert.equal(options.headers.Authorization, 'Bearer token');
     assert.equal(options.method, 'GET');
     if (url.includes('/conversations')) return ok({
-      items: [{ peer, isTop: false, conversationId: '21', lastMessage: item }], hasMore: true, nextCursor: item.id,
+      items: [{ peer, isTop: false, conversationId: '21', unreadCount: 3, lastMessage: item }], hasMore: true, nextCursor: item.id,
     });
     return ok(history);
   });
@@ -67,12 +67,34 @@ test('允许空会话和只读历史，拒绝串号、重复消息和未前进�
   }
   await assert.rejects(client(history).chatMessages('t', peer.id, { afterId: item.id }), /聊天记录/);
   await assert.rejects(client(history).chatMessages('t', peer.id, { beforeId: item.id }), /聊天记录/);
-  await assert.rejects(client({ items: [{ peer, isTop: false, conversationId: '21', lastMessage: item }], hasMore: true,
+  await assert.rejects(client({ items: [{ peer, isTop: false, conversationId: '21', unreadCount: 0, lastMessage: item }], hasMore: true,
     nextCursor: item.id }).conversations('t', item.id), /会话列表/);
 });
 
 
-function fixture(t) {
+test('私聊总数、单会话查询和仅凭会话 ID 清空使用独立的登录接口', async () => {
+  const calls = [];
+  const client = createApi((url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer token');
+    calls.push([options.method, url]);
+    return ok({ unreadCount: [5, 2, 0][calls.length - 1] });
+  });
+  assert.equal(await client.chatUnread('token'), 5);
+  assert.equal(await client.conversationUnread('token', '21'), 2);
+  assert.equal(await client.clearChatUnread('token', '21'), 0);
+  await assert.rejects(client.chatUnread(''), { status: 401 });
+  await assert.rejects(client.conversationUnread('token', '../2'), { status: 400 });
+  await assert.rejects(client.clearChatUnread('token', '0'), { status: 400 });
+  await assert.rejects(createApi(() => ok({ unreadCount: -1 })).chatUnread('t'), /未读数/);
+  assert.deepEqual(calls, [
+    ['GET', root + '/unread-count'],
+    ['GET', root + '/conversations/21/unread-count'],
+    ['PUT', root + '/conversations/21/read'],
+  ]);
+});
+
+function fixture(t, fetchCount = async () => 0) {
+  t.mock.method(api, 'chatUnread', fetchCount);
   const scope = effectScope();
   const token = ref('secret');
   const sockets = [];
@@ -152,7 +174,33 @@ test('发送失败重试沿用 clientMsgId，回执校验请求、双方和消�
   assert.equal(events.length, 1);
 });
 
-test('收取消息和窗口恢复焦点仅更新本地状态，不向服务端发额外帧', t => {
+test('合并重复消息的未读查询，忽略过期结果，同账号清空和退出均刷新角标', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const pending = [];
+  const { chat, token, ws, events } = fixture(t, () => new Promise(resolve => pending.push(resolve)));
+  ws.login();
+  t.mock.timers.tick(80);
+  ws.receive(incoming);
+  ws.receive(incoming);
+  t.mock.timers.tick(80);
+  assert.equal(pending.length, 2);
+  pending[1](6);
+  await nextTick();
+  pending[0](1);
+  await nextTick();
+  assert.equal(chat.unread.value, 6);
+  ws.receive({ type: 'CHAT_UNREAD_CHANGED', conversationId: '21' });
+  t.mock.timers.tick(80);
+  pending[2](3);
+  await nextTick();
+  assert.equal(chat.unread.value, 3);
+  assert.equal(events.at(-1).conversationId, '21');
+  token.value = '';
+  await nextTick();
+  assert.equal(chat.unread.value, 0);
+});
+
+test('收取消息和窗口恢复焦点不向服务端发额外 WebSocket 帧', t => {
   const { chat, ws, events } = fixture(t);
   ws.login();
   ws.receive(incoming);

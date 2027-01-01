@@ -1,11 +1,14 @@
 import { ref, watch } from 'vue';
-import { ApiError } from './api.js';
+import { api, ApiError } from './api.js';
 import { CHAT_LIMIT, id, message, newMessageId, validClientId } from './chat.js';
 
 const offline = () => new ApiError('私聊连接已断开，重新连接后可重试。');
 
 export function useChatSocket(token, user, unauthorized) {
   const connected = ref(false);
+  const unread = ref(0);
+  const changed = new Set();
+  let refreshTimer, version = 0;
   const revision = ref(0);
   const listeners = new Set();
   let submit = null;
@@ -15,7 +18,31 @@ export function useChatSocket(token, user, unauthorized) {
     return () => listeners.delete(listener);
   }
 
+  // 同一波消息、清空响应和其他标签页推送共用一次刷新，以服务端计数为准。
+  function refreshUnread(conversationId) {
+    if (!token.value || !user.value) return;
+    if (conversationId) changed.add(conversationId);
+    version++;
+    if (refreshTimer != null) return;
+    refreshTimer = setTimeout(async () => {
+      refreshTimer = null;
+      const current = version;
+      const session = token.value;
+      for (const conversationId of changed) {
+        for (const listener of listeners) listener({ type: 'CHAT_UNREAD_CHANGED', conversationId });
+      }
+      changed.clear();
+      try {
+        const total = await api.chatUnread(session);
+        if (current === version && session === token.value) unread.value = total;
+      } catch (error) {
+        if (session === token.value && error.status === 401) unauthorized(error.message);
+      }
+    }, 80);
+  }
+
   watch([token, () => user.value?.id], ([session, userId], _, cleanup) => {
+    unread.value = 0;
     if (!session || !userId) return;
     const self = String(userId);
     const pending = new Map();
@@ -86,6 +113,7 @@ export function useChatSocket(token, user, unauthorized) {
         delay = 1000;
         submit = request;
         connected.value = true;
+        refreshUnread();
         revision.value++;
         heartbeat = setInterval(() => {
           deadline = setTimeout(reconnect, 10000);
@@ -94,6 +122,9 @@ export function useChatSocket(token, user, unauthorized) {
         return;
       }
       if (frame.type === 'PONG') return clearTimeout(deadline);
+      if (frame.type === 'CHAT_UNREAD_CHANGED' && id(frame.conversationId)) {
+        return refreshUnread(frame.conversationId);
+      }
       const task = pending.get(frame.requestId);
       if (frame.type === 'ERROR') {
         if (!task) return;
@@ -107,6 +138,7 @@ export function useChatSocket(token, user, unauthorized) {
       const item = frame.message;
       if (!message(item) || ![item.senderId, item.receiverId].includes(self)) return;
       frame.peerId = item.senderId === self ? item.receiverId : item.senderId;
+      if (frame.type === 'CHAT_MESSAGE' && item.receiverId === self) refreshUnread(item.conversationId);
       if (frame.type === 'CHAT_ACK') {
         if (!task || !task.accepts(frame)) return;
         clearTimeout(task.timer);
@@ -134,12 +166,18 @@ export function useChatSocket(token, user, unauthorized) {
     }
 
     function focused() {
+      refreshUnread();
       revision.value++;
     }
     window.addEventListener('focus', focused);
+    refreshUnread();
     connect();
     cleanup(() => {
       stopped = true;
+      version++;
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+      changed.clear();
       window.removeEventListener('focus', focused);
       disconnect();
     });
@@ -157,5 +195,5 @@ export function useChatSocket(token, user, unauthorized) {
     return result.message;
   }
 
-  return { connected, revision, subscribe, sendMessage };
+  return { connected, revision, subscribe, sendMessage, unread, refreshUnread };
 }

@@ -1,6 +1,7 @@
 export const CHAT_LIMIT = 2000;
 export const id = value => typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value);
 const position = value => value === '0' || id(value);
+const count = value => Number.isSafeInteger(value) && value >= 0;
 const peer = user => id(user?.id) && typeof user.nickname === 'string' && !!user.nickname.trim();
 export const validClientId = value => typeof value === 'string' && !!value.trim() && value.length <= 64;
 export const message = item => id(item?.id) && id(item.conversationId) && id(item.senderId) &&
@@ -37,10 +38,21 @@ export function newMessageId() {
 }
 
 export function chatApi(request, ApiError) {
-  async function call(token, path) {
+  async function call(token, path, method = 'GET') {
     if (!token) throw new ApiError('请先登录', 401);
-    const { data } = await request('/chat' + path, { token });
+    const { data } = await request('/chat' + path, { token, method });
     return data;
+  }
+
+  async function unread(token, path, method) {
+    const data = await call(token, path, method);
+    if (!count(data?.unreadCount)) throw new ApiError('私聊未读数无效。');
+    return data.unreadCount;
+  }
+
+  function conversationPath(conversationId) {
+    if (!id(conversationId)) throw new ApiError('会话 ID 无效', 400);
+    return '/conversations/' + conversationId;
   }
 
   function peerPath(peerId) {
@@ -49,12 +61,21 @@ export function chatApi(request, ApiError) {
   }
 
   return {
+    chatUnread(token) {
+      return unread(token, '/unread-count');
+    },
+    async conversationUnread(token, conversationId) {
+      return unread(token, conversationPath(conversationId) + '/unread-count');
+    },
+    async clearChatUnread(token, conversationId) {
+      return unread(token, conversationPath(conversationId) + '/read', 'PUT');
+    },
     async conversations(token, cursor = null) {
       const query = new URLSearchParams({ size: 20 });
       if (cursor !== null) query.set('cursor', cursor);
       const data = await call(token, '/conversations?' + query);
       if (!Array.isArray(data?.items) || typeof data.hasMore !== 'boolean' ||
-          data.items.some(row => !peer(row?.peer) || !message(row.lastMessage) ||
+          data.items.some(row => !peer(row?.peer) || !message(row.lastMessage) || !count(row.unreadCount) ||
             row.conversationId !== row.lastMessage.conversationId || typeof row.isTop !== 'boolean' ||
             ![row.lastMessage.senderId, row.lastMessage.receiverId].includes(row.peer.id)) ||
           (data.hasMore && (!data.items.length || typeof data.nextCursor !== 'string' ||

@@ -27,6 +27,27 @@ function stamp(value) {
 
 let stopped = false;
 let refreshPending = false;
+const pendingCounts = new Set();
+const countRequests = new Map();
+
+async function refreshRow(conversationId) {
+  if (recent.busy) {
+    pendingCounts.add(conversationId);
+    return;
+  }
+  const row = recent.items.find(item => item.conversationId === conversationId);
+  if (!row) return;
+  const request = api.conversationUnread(props.token, conversationId);
+  countRequests.set(conversationId, request);
+  try {
+    const count = await request;
+    if (!stopped && countRequests.get(conversationId) === request) row.unreadCount = count;
+  } catch (error) {
+    if (!stopped && error.status === 401) emit('unauthorized', error.message);
+  } finally {
+    if (countRequests.get(conversationId) === request) countRequests.delete(conversationId);
+  }
+}
 function sortRecent() {
   recent.items.sort((a, b) => Number(b.isTop) - Number(a.isTop) || compareIds(b.lastMessage.id, a.lastMessage.id));
 }
@@ -65,6 +86,9 @@ async function load(list, more = false) {
     if (list === recent && refreshPending && !stopped) {
       refreshPending = false;
       void load(recent);
+    } else if (list === recent && !stopped) {
+      for (const id of pendingCounts) void refreshRow(id);
+      pendingCounts.clear();
     }
   }
 }
@@ -81,6 +105,10 @@ function sync() {
 }
 watch(props.socket.revision, sync);
 const unsubscribe = props.socket.subscribe(frame => {
+  if (frame.type === 'CHAT_UNREAD_CHANGED') {
+    void refreshRow(frame.conversationId);
+    return;
+  }
   const row = recent.items.find(row => row.peer.id === frame.peerId);
   // 新会话还没有昵称和头像。查询在途时也要补一次，避免旧快照覆盖推送。
   if (!row || recent.busy) void load(recent);
@@ -121,7 +149,12 @@ onUnmounted(() => { stopped = true; unsubscribe(); });
             <span v-else-if="drafts.get(row.peer.id)?.text && row.peer.id !== peerId"><b>草稿</b> {{ drafts.get(row.peer.id).text }}</span>
             <span v-else>{{ row.lastMessage.senderId === self ? '我：' : '' }}{{ messageText(row.lastMessage) }}</span>
           </div>
-          <time v-if="!friends" :datetime="row.lastMessage.createTime">{{ stamp(row.lastMessage.createTime) }}</time>
+          <div v-if="!friends" class="meta">
+            <time :datetime="row.lastMessage.createTime">{{ stamp(row.lastMessage.createTime) }}</time>
+            <span v-if="row.unreadCount" class="unread-badge" :aria-label="row.unreadCount + ' 条未读'">
+              {{ row.unreadCount > 99 ? '99+' : row.unreadCount }}
+            </span>
+          </div>
         </a>
         <div v-if="current.error" class="feedback" role="alert">
           {{ current.error }} <button @click="load(current, current.retryMore)">重试</button>
@@ -172,7 +205,7 @@ header button { padding: 6px; display: grid; color: var(--muted); }
 .label span, .feedback, .welcome p { color: var(--muted); font-size: 13px; }
 small, b, .feedback button, .welcome a, header button:hover { color: var(--accent); }
 small { font-size: 11px; margin-left: 6px; flex: none; }
-.directory time { align-self: flex-start; font-size: 11px; color: var(--muted); }
+.meta { align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; font-size: 11px; color: var(--muted); }
 .feedback { padding: 20px 10px; text-align: center; }
 .welcome { display: grid; justify-items: center; align-content: center; background: #fcfbf9; }
 h2 { font-size: 19px; margin: 18px 0 4px; }

@@ -59,6 +59,7 @@ function syncProfile() {
 const token = ref('');
 const { unread, revision, lastRead, refreshCount, updateCount } = useNotifications(token, clearSession);
 const chatSocket = useChatSocket(token, user, clearSession);
+const chatUnread = chatSocket.unread;
 const sessionKey = 'knowledge-compilation:access-token';
 let sessionVersion = 0;
 const loggingOut = ref(false);
@@ -224,11 +225,11 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
           消息<span v-if="unread" class="unread-badge">{{ unread > 99 ? '99+' : unread }}</span>
         </a>
         <a href="#/chat" class="messages-link" :class="{ 'nav-current': chat }"
-           :aria-current="chat ? 'page' : undefined">
+           :aria-current="chat ? 'page' : undefined" :aria-label="chatUnread ? '私聊，' + chatUnread + ' 条未读' : '私聊'">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
             <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M7 9h10M7 13h6"/>
           </svg>
-          私聊
+          私聊<span v-if="chatUnread" class="unread-badge">{{ chatUnread > 99 ? '99+' : chatUnread }}</span>
         </a>
       </nav>
       <div class="account-actions">

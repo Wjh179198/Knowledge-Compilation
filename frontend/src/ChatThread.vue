@@ -19,6 +19,7 @@ const more = ref(false);
 const loading = ref(false);
 const older = ref(false);
 const error = ref('');
+const clearFailed = ref(false);
 const away = ref(false);
 const length = computed(() => Array.from(props.draft.text.trim()).length);
 const allowed = computed(() => connected.value && canSend.value && !props.draft.pending && length.value > 0 && length.value <= CHAT_LIMIT);
@@ -26,6 +27,7 @@ const clock = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-dig
 const day = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 let stopped = false, queued = false;
 let synced = null;
+let clearing = false, pendingClear = null;
 
 function failed(failure) {
   if (failure.status === 401) emit('unauthorized', failure.message);
@@ -41,6 +43,29 @@ function bottom() {
 function scrolled() {
   const box = history.value;
   away.value = box.scrollHeight - box.clientHeight - box.scrollTop > 36;
+  if (!away.value && !clearFailed.value) void clearUnread();
+}
+
+async function clearUnread() {
+  if (!pendingClear || stopped || !peer.value || clearing || loading.value || away.value || document.hidden || error.value) return;
+  const conversationId = pendingClear;
+  pendingClear = null;
+  clearing = true;
+  clearFailed.value = false;
+  try {
+    await api.clearChatUnread(props.token, conversationId);
+    if (!stopped) props.socket.refreshUnread(conversationId);
+  } catch (failure) {
+    if (!stopped) {
+      pendingClear = conversationId;
+      clearFailed.value = true;
+      if (failure.status === 401) emit('unauthorized', failure.message);
+    }
+  } finally {
+    clearing = false;
+    // 请求在途期间可能又收到了消息。
+    if (pendingClear && !clearFailed.value) void clearUnread();
+  }
 }
 
 async function load(back = false) {
@@ -68,6 +93,9 @@ async function load(back = false) {
     if (first || back) more.value = page.hasMore;
     // 发送回执可能比更早的入站消息先到，增量游标仅由有序查询结果推进。
     if (!back) {
+      if (page.conversationId && (first || page.items.some(item => item.receiverId === self))) {
+        pendingClear = page.conversationId;
+      }
       synced = page.items.at(-1)?.id ?? synced ?? '0';
       if (!first && page.hasMore) queued = true;
     }
@@ -86,7 +114,7 @@ async function load(back = false) {
     if (queued && !stopped) {
       queued = false;
       void load();
-    }
+    } else if (!back && !stopped) void clearUnread();
   }
 }
 
@@ -127,8 +155,9 @@ function keydown(event) {
 }
 
 const unsubscribe = props.socket.subscribe(frame => {
-  if (frame.peerId !== props.peerId) return;
+  if (!frame.message || frame.peerId !== props.peerId) return;
   const item = frame.message;
+  if (item.receiverId === self) pendingClear = item.conversationId;
   rows.value = mergeMessages(rows.value, [item]);
   if (frame.type === 'CHAT_MESSAGE' && item.senderId === self && props.draft.retry?.id === item.clientMsgId) {
     clearSent(props.draft.retry);
@@ -136,10 +165,14 @@ const unsubscribe = props.socket.subscribe(frame => {
   if (!away.value || frame.type === 'CHAT_ACK') void nextTick(bottom);
 });
 watch(() => props.revision, () => load());
-onMounted(() => load());
+onMounted(() => {
+  void load();
+  document.addEventListener('visibilitychange', clearUnread);
+});
 onUnmounted(() => {
   stopped = true;
   unsubscribe();
+  document.removeEventListener('visibilitychange', clearUnread);
 });
 </script>
 
@@ -176,6 +209,7 @@ onUnmounted(() => {
       </template>
     </div>
     <button v-if="away" class="latest" @click="bottom">回到最新消息 ↓</button>
+    <div v-if="clearFailed" class="issue" role="alert">未读数更新失败 <button @click="clearUnread">重试</button></div>
     <div v-if="!connected" class="center" role="status">正在连接私聊，连接后可发送消息</div>
     <form v-if="peer && canSend" @submit.prevent="send">
       <textarea ref="editor" v-model="draft.text" :disabled="draft.pending" rows="2" aria-label="私信内容"
