@@ -9,5 +9,6 @@ import lombok.Data;
 public class ChatUserConversation {
     private Long userId;
     private Long conversationId;
+    private Integer unreadCount;
     private Integer isTop;
 }

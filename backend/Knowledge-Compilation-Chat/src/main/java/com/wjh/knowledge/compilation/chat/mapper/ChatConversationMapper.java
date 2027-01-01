@@ -14,6 +14,7 @@ import java.util.List;
 public interface ChatConversationMapper extends BaseMapper<ChatConversation> {
     // 置顶状态属于当前用户，最后一条消息属于双方共用的会话。
     @Select("SELECT c.id AS conversation_id, c.last_message_id, COALESCE(uc.is_top, 0) AS is_top, " +
+            "COALESCE(uc.unread_count, 0) AS unread_count, " +
             "CASE WHEN c.user_min_id = #{user} THEN c.user_max_id ELSE c.user_min_id END AS peer_id " +
             "FROM chat_user_conversation uc JOIN chat_conversation c ON c.id = uc.conversation_id " +
             "WHERE uc.user_id = #{user} AND #{user} IN (c.user_min_id, c.user_max_id) " +

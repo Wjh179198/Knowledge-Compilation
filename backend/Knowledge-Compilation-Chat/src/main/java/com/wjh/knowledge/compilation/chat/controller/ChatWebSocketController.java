@@ -3,6 +3,7 @@ package com.wjh.knowledge.compilation.chat.controller;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.wjh.knowledge.compilation.chat.dto.ChatUnreadChanged;
 import com.wjh.knowledge.compilation.chat.dto.SendMessageDTO;
 import com.wjh.knowledge.compilation.chat.dto.SendResult;
 import com.wjh.knowledge.compilation.chat.exception.ChatException;
@@ -13,6 +14,7 @@ import com.wjh.knowledge.compilation.chat.websocket.ChatSessions.Connection;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -28,6 +30,14 @@ public class ChatWebSocketController extends TextWebSocketHandler {
     private final ChatAuthService auth;
     private final ChatService chat;
     private final ObjectMapper json;
+
+    // 仅通知本人的在线页面刷新角标，不向对方发送已读回执。
+    @TransactionalEventListener
+    public void unreadChanged(ChatUnreadChanged change) {
+        String payload = event("CHAT_UNREAD_CHANGED")
+                .put("conversationId", Long.toString(change.getConversationId())).toString();
+        sessions.push(change.getUserId(), null, payload);
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {

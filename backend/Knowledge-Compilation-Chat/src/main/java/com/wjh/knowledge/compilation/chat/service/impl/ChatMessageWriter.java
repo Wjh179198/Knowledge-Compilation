@@ -58,6 +58,12 @@ public class ChatMessageWriter {
                         .or().lt(ChatConversation::getLastMessageId, saved.getId()))
                 .set(ChatConversation::getLastMessageId, saved.getId())
                 .set(ChatConversation::getUpdateTime, saved.getCreateTime()));
+        // 只有首次插入成功才累加接收方的未读数，重复请求已在上面返回。
+        int updated = members.update(null, Wrappers.<ChatUserConversation>lambdaUpdate()
+                .eq(ChatUserConversation::getUserId, receiver)
+                .eq(ChatUserConversation::getConversationId, conversation)
+                .setSql("unread_count = COALESCE(unread_count, 0) + 1"));
+        if (updated != 1) throw new ChatException(503, "未能更新接收方会话");
         return new SendResult(saved, true);
     }
 

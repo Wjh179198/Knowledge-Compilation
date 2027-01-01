@@ -85,6 +85,7 @@ public class ChatServiceImpl implements ChatService {
             ConversationVO item = new ConversationVO();
             item.setConversationId(row.getConversationId().toString());
             item.setIsTop(row.getIsTop() == 1);
+            item.setUnreadCount(row.getUnreadCount());
             item.setLastMessage(message);
             item.setPeer(peer);
             items.add(item);

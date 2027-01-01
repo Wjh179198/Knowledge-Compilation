@@ -8,4 +8,5 @@ public class ConversationRow {
     private Long peerId;
     private Long lastMessageId;
     private Integer isTop;
+    private Integer unreadCount;
 }
