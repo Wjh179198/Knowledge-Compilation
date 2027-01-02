@@ -3,6 +3,7 @@ package com.wjh.knowledge.compilation.article.service.impl;
 import com.alibaba.fastjson.JSON;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.wjh.knowledge.compilation.article.client.UserAudienceClient;
 import com.wjh.knowledge.compilation.article.constant.ElasticsearchConstant;
 import com.wjh.knowledge.compilation.article.constant.KafkaConstant;
@@ -31,6 +32,7 @@ import org.elasticsearch.action.get.MultiGetRequest;
 import org.elasticsearch.action.get.MultiGetResponse;
 import org.elasticsearch.action.search.SearchRequest;
 import org.elasticsearch.action.search.SearchResponse;
+import org.elasticsearch.action.update.UpdateRequest;
 import org.elasticsearch.client.RequestOptions;
 import org.elasticsearch.client.RestHighLevelClient;
 import org.elasticsearch.common.lucene.search.function.CombineFunction;
@@ -751,6 +753,57 @@ public class ArticleServiceImpl implements ArticleService {
                 .commentId(commentId.toString())
                 .commentCount(articleStats.getCommentCount())
                 .build();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateArticle(Long id, ArticlePublishDTO articleUpdateDTO) {
+        Article article = articleMapper.selectById(id);
+        if (article == null) {
+            log.warn("文章不存在: {}", id);
+            throw new IllegalArgumentException("文章不存在");
+        }
+        if (!UserContext.getUserContext().getId().equals(article.getAuthorId())) {
+            log.warn("无权限更新文章: {}", id);
+            throw new IllegalArgumentException("无权限更新文章");
+        }
+        String body = articleUpdateDTO.getBody();
+        if (body == null || body.isEmpty()) {
+            throw new IllegalArgumentException("文章内容不能为空");
+        }
+        body = body.replace("\r\n", "\n").replace('\r', '\n');
+        if (!checkImageIsAvailable(body, articleUpdateDTO.getBodyImages())) {
+            throw new IllegalArgumentException("图片行号必须在 0 到正文总行数之间");
+        }
+        LambdaUpdateWrapper<Article> lambdaUpdateWrapper = new LambdaUpdateWrapper<>();
+        lambdaUpdateWrapper.set(StringUtils.isNotBlank(articleUpdateDTO.getTitle()), Article::getTitle, trim(articleUpdateDTO.getTitle()));
+        lambdaUpdateWrapper.set(StringUtils.isNotBlank(articleUpdateDTO.getSummary()), Article::getSummary, trim(articleUpdateDTO.getSummary()));
+        lambdaUpdateWrapper.set(StringUtils.isNotBlank(articleUpdateDTO.getCoverImagePath()), Article::getCoverImagePath, articleUpdateDTO.getCoverImagePath());
+        lambdaUpdateWrapper.eq(Article::getId, id);
+        if (articleMapper.update(null, lambdaUpdateWrapper) != 1) {
+            throw new RuntimeException("文章已更新");
+        }
+        if (StringUtils.isNotBlank(articleUpdateDTO.getBody())) {
+            articleContentMapper.updateContent(body, id);
+        }
+        if (articleUpdateDTO.getBodyImages() != null && !articleUpdateDTO.getBodyImages().isEmpty()) {
+            articleBodyImageMapper.delete(new QueryWrapper<ArticleBodyImage>().eq("article_id", id));
+            List<ArticleBodyImage> articleBodyImageList = articleUpdateDTO.getBodyImages().stream().map(bodyImage -> ArticleBodyImage.builder().articleId(id)
+                    .afterLine(bodyImage.getAfterLine())
+                    .sortOrder(bodyImage.getSortOrder())
+                    .imagePath(bodyImage.getImagePath()).build()).collect(Collectors.toList());
+            articleBodyImageMapper.batchInsert(articleBodyImageList);
+        }
+        UpdateRequest updateRequest = new UpdateRequest(ElasticsearchConstant.ARTICLE_INDEX_NAME, id.toString());
+        updateRequest.doc("title", trim(articleUpdateDTO.getTitle()));
+        updateRequest.doc("articlePrefix", articlePrefix(body));
+        updateRequest.doc("coverImagePath", articleUpdateDTO.getCoverImagePath());
+        updateRequest.doc("summary", trim(articleUpdateDTO.getSummary()));
+        try {
+            restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     static SearchSourceBuilder authorArticleSource(long authorId, int size, FeedCursor before) {

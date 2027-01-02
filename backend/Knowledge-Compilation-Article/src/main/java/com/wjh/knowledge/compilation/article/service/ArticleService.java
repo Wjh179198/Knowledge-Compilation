@@ -45,4 +45,7 @@ public interface ArticleService {
     void deleteArticle(Long articleId);
 
     CommentDeleteVO deleteComment(Long articleId, Long commentId);
+
+    void updateArticle(Long id, ArticlePublishDTO articleUpdateDTO);
+
 }

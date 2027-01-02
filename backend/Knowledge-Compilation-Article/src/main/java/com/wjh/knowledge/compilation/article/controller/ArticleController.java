@@ -66,6 +66,21 @@ public class ArticleController {
         return Result.success(Collections.singletonMap("id", articleId), "发表成功");
     }
 
+    @PutMapping("/{id}")
+    public Result<Map<String, String>> updateArticle (@PathVariable Long id, @RequestBody ArticlePublishDTO articleUpdateDTO) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("登录状态已失效，请重新登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            articleService.updateArticle(id, articleUpdateDTO);
+            return Result.success(Collections.singletonMap("id", id.toString()), "更新成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
     /**
      * 根据用户ID获取文章ID列表
       * @param userId 用户ID
