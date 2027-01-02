@@ -7,4 +7,6 @@ public class RedisKeyConstant {
     public static final String USER_FOLLOW_ARTICLE_KEY = "user:follow:article:";
 
     public static final String USER_FOLLOW_VERIFY_KEY = "user:follow:verified:";
+
+    public static final String USER_ARTICLE_HISTORY = "user:article:history:";
 }

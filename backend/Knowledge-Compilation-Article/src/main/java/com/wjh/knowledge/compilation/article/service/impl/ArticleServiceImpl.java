@@ -11,6 +11,7 @@ import com.wjh.knowledge.compilation.article.constant.RedisKeyConstant;
 import com.wjh.knowledge.compilation.article.context.UserContext;
 import com.wjh.knowledge.compilation.article.dto.ArticleCommentDTO;
 import com.wjh.knowledge.compilation.article.dto.ArticlePublishDTO;
+import com.wjh.knowledge.compilation.article.dto.UserContextDTO;
 import com.wjh.knowledge.compilation.article.entity.*;
 import com.wjh.knowledge.compilation.article.enums.ActivityTargetType;
 import com.wjh.knowledge.compilation.article.enums.ActivityTypeEnum;
@@ -48,10 +49,12 @@ import org.elasticsearch.search.builder.SearchSourceBuilder;
 import org.elasticsearch.search.sort.SortOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -79,9 +82,20 @@ public class ArticleServiceImpl implements ArticleService {
     private static final int MAX_SEARCH_RESULT = 10000;
 
     private static final float LIKE_SCORE_WEIGHT = 0.04f;
+
     private static final float FAVORITE_SCORE_WEIGHT = 0.08f;
+
     private static final float COMMENT_SCORE_WEIGHT = 0.06f;
+
     private static final float MAX_ENGAGEMENT_BOOST = 1.0f;
+
+    private static final DefaultRedisScript<Long> USER_ARTICLE_HISTORY;
+
+    static {
+        USER_ARTICLE_HISTORY = new DefaultRedisScript<>();
+        USER_ARTICLE_HISTORY.setLocation(new ClassPathResource("user_history.lua"));
+        USER_ARTICLE_HISTORY.setResultType(Long.class);
+    }
 
     @Autowired
     private ArticleMapper articleMapper;
@@ -219,6 +233,24 @@ public class ArticleServiceImpl implements ArticleService {
             articleDetailVO.setBody(articleContent.getBody());
         }, threadPoolExecutor);
         CompletableFuture.allOf(articleFuture, articleStatsFuture, articleBodyFuture).join();
+        if (articleDetailVO.getId() == null) {
+            throw new RuntimeException("文章不存在");
+        }
+        UserContextDTO userContext = UserContext.getUserContext();
+        if (userContext == null) {
+            return articleDetailVO;
+        }
+        Long currentUserId = userContext.getId();
+        long currentTimeMillis = System.currentTimeMillis();
+        Long result = stringRedisTemplate.execute(
+                USER_ARTICLE_HISTORY,
+                Collections.singletonList(RedisKeyConstant.USER_ARTICLE_HISTORY + currentUserId.toString()),
+                String.valueOf(currentTimeMillis),
+                String.valueOf(id)
+        );
+        if (!result.equals(1L)) {
+            log.error("Failed to update user article history: {}", result);
+        }
         return articleDetailVO;
     }
 
@@ -803,6 +835,73 @@ public class ArticleServiceImpl implements ArticleService {
             restHighLevelClient.update(updateRequest, RequestOptions.DEFAULT);
         } catch (IOException e) {
             throw new RuntimeException(e);
+        }
+    }
+
+    @Override
+    public ArticleHistoryFeed getArticleHistory(Integer size, String cursor) {
+        if (size == null || size <= 0 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("Invalid page size");
+        }
+        Long currentUserId = UserContext.getUserContext().getId();
+        String key = RedisKeyConstant.USER_ARTICLE_HISTORY + currentUserId.toString();
+        double before = cursor == null ? Double.POSITIVE_INFINITY : Double.parseDouble(cursor);
+        List<String> articleIds = new ArrayList<>();
+        Map<String, Double> typedTupleMap = new HashMap<>();
+        List<String> removedArticles = new ArrayList<>();
+        while (articleIds.size() < size + 1) {
+            int toFetch = size + 1 - articleIds.size();
+            int offset = toFetch == size + 1 ? 0 : 1;
+            Set<ZSetOperations.TypedTuple<String>> typedTuples = stringRedisTemplate.opsForZSet().reverseRangeByScoreWithScores(key, 0, before, offset, toFetch);
+            if (typedTuples == null || typedTuples.isEmpty()) break;
+            Set<Long> articleIdSet = new HashSet<>();
+            for (ZSetOperations.TypedTuple<String> typedTuple : typedTuples) {
+                typedTupleMap.put(typedTuple.getValue(), typedTuple.getScore());
+                articleIdSet.add(Long.parseLong(Objects.requireNonNull(typedTuple.getValue())));
+            }
+            List<Article> articleList = articleMapper.selectList(new LambdaQueryWrapper<Article>().select(Article::getId).in(Article::getId, articleIdSet));
+            Set<String> existingIds = articleList.stream().map(article -> article.getId().toString()).collect(Collectors.toSet());
+            int count = 0;
+            for (ZSetOperations.TypedTuple<String> typedTuple : typedTuples) {
+                if (existingIds.contains(typedTuple.getValue())) {
+                    articleIds.add(typedTuple.getValue());
+                } else {
+                    removedArticles.add(typedTuple.getValue());
+                    count++;
+                }
+            }
+            if (count == 0 && articleIds.size() < size + 1) break;
+            before = typedTuples.stream().map(ZSetOperations.TypedTuple::getScore).filter(Objects::nonNull).min(Double::compare).orElse(Double.POSITIVE_INFINITY);
+        }
+        if (!removedArticles.isEmpty()) {
+            stringRedisTemplate.opsForZSet().remove(key, removedArticles.toArray());
+        }
+        if (articleIds.isEmpty()) {
+            return ArticleHistoryFeed.builder().items(Collections.emptyList()).nextCursor(null).hasMore(false).build();
+        }
+        boolean hasMore = articleIds.size() > size;
+        String nextCursor = hasMore ? String.valueOf(typedTupleMap.get(articleIds.get(articleIds.size() - 1))) : null;
+        if (hasMore) {
+            articleIds.remove(articleIds.size() - 1);
+        }
+        try {
+            List<ArticleToElasticsearchVO> articleToElasticsearchVOList = loadFeedDocuments(articleIds);
+            List<ArticleHistoryVO> items = articleToElasticsearchVOList.stream().map(articleToElasticsearchVO -> ArticleHistoryVO.builder().id(articleToElasticsearchVO.getId())
+                    .authorId(articleToElasticsearchVO.getAuthorId())
+                    .authorNickname(articleToElasticsearchVO.getAuthorNickname())
+                    .title(articleToElasticsearchVO.getTitle())
+                    .summary(articleToElasticsearchVO.getSummary())
+                    .articlePrefix(articleToElasticsearchVO.getArticlePrefix())
+                    .publishedAt(articleToElasticsearchVO.getPublishedAt())
+                    .coverImagePath(articleToElasticsearchVO.getCoverImagePath())
+                    .likeCount(articleToElasticsearchVO.getLikeCount())
+                    .commentCount(articleToElasticsearchVO.getCommentCount())
+                    .favoriteCount(articleToElasticsearchVO.getFavoriteCount())
+                    .viewedAt(Instant.ofEpochMilli(typedTupleMap.get(articleToElasticsearchVO.getId()).longValue()).toString())
+                    .build()).collect(Collectors.toList());
+            return ArticleHistoryFeed.builder().items(items).nextCursor(nextCursor).hasMore(hasMore).build();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to load feed documents");
         }
     }
 

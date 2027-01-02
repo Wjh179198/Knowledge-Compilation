@@ -319,6 +319,11 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 获取文章点赞信息
+     * @param articleId 文章ID
+     * @return 文章点赞信息
+     */
     @GetMapping("/{articleId}/reactions")
     public Result<ArticleReactionVO> getArticleReactions(@PathVariable("articleId") Long articleId) {
         if (UserContext.getUserContext() == null) {
@@ -382,6 +387,11 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 删除文章
+     * @param articleId 文章ID
+     * @return 删除结果
+     */
     @DeleteMapping("/{articleId}")
     public Result<Map<String, String>> deleteArticle (@PathVariable Long articleId) {
         if (UserContext.getUserContext() == null) {
@@ -395,6 +405,12 @@ public class ArticleController {
         }
     }
 
+    /**
+     * 删除评论
+     * @param articleId 文章ID
+     * @param commentId 评论ID
+     * @return 删除结果
+     */
     @DeleteMapping("/{articleId}/comments/{commentId}")
     public Result<CommentDeleteVO> deleteComment(@PathVariable Long articleId, @PathVariable Long commentId) {
         if (UserContext.getUserContext() == null) {
@@ -407,6 +423,21 @@ public class ArticleController {
             return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
         } catch (Exception e) {
             return Result.error("服务器繁忙，请稍后重试", HttpStatus.INTERNAL_SERVER_ERROR.value());
+        }
+    }
+
+    @GetMapping("/history")
+    public Result<ArticleHistoryFeed> getArticleHistory (@RequestParam Integer size, @RequestParam(required = false) String cursor) {
+        if (UserContext.getUserContext() == null) {
+            return Result.error("请先登录", HttpStatus.UNAUTHORIZED.value());
+        }
+        try {
+            ArticleHistoryFeed articleHistoryFeed = articleService.getArticleHistory(size, cursor);
+            return Result.success(articleHistoryFeed, "获取文章历史成功");
+        } catch (IllegalArgumentException e) {
+            return Result.error(e.getMessage(), HttpStatus.BAD_REQUEST.value());
+        } catch (Exception e) {
+            return Result.error("获取文章历史失败，请稍后重试", HttpStatus.SERVICE_UNAVAILABLE.value());
         }
     }
 }

@@ -48,4 +48,5 @@ public interface ArticleService {
 
     void updateArticle(Long id, ArticlePublishDTO articleUpdateDTO);
 
+    ArticleHistoryFeed getArticleHistory(Integer size, String cursor);
 }
