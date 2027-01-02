@@ -1,3 +1,5 @@
+import { validAvatarUrl } from './validation.js';
+
 export function articleUrl(id) {
   return '#/article/' + encodeURIComponent(id);
 }
@@ -34,7 +36,22 @@ export function orderedImages(images, lineCount) {
   }).sort((a, b) => a.afterLine - b.afterLine);
 }
 
-export async function submitArticle(api, token, draft, isCurrent = () => true) {
+export function articleDraft(article) {
+  if (!article) return { title: '', summary: '', body: '', cover: null, images: [] };
+  function existing(path) {
+    if (!validAvatarUrl(path)) throw new Error('原文图片地址无效，请刷新文章后重试。');
+    return { path, url: path };
+  }
+  return {
+    title: article.title, summary: article.summary ?? '', body: article.body.replace(/\r\n?/g, '\n'),
+    cover: article.coverImagePath ? existing(article.coverImagePath) : null,
+    images: [...article.bodyImages]
+      .sort((a, b) => a.afterLine - b.afterLine || a.sortOrder - b.sortOrder)
+      .map(({ imagePath, afterLine }) => ({ ...existing(imagePath), afterLine })),
+  };
+}
+
+export async function submitArticle(api, token, draft, isCurrent = () => true, articleId = null) {
   const title = draft.title.trim();
   const summary = draft.summary.trim() || null;
   const body = draft.body.replace(/\r\n?/g, '\n');
@@ -43,7 +60,7 @@ export async function submitArticle(api, token, draft, isCurrent = () => true) {
   if (!body.trim()) throw new Error('请填写文章正文。');
   const images = orderedImages(draft.images, body.split('\n').length);
   async function upload(image) {
-    if (!isCurrent()) throw new Error('登录状态已变化，请重新确认发布。');
+    if (!isCurrent()) throw new Error('登录状态已变化，请重新提交。');
     if (!image.path) image.path = await api.uploadImage(token, image.file);
     return image.path;
   }
@@ -52,6 +69,9 @@ export async function submitArticle(api, token, draft, isCurrent = () => true) {
   for (const { image, afterLine, sortOrder } of images) {
     bodyImages.push({ afterLine, sortOrder, imagePath: await upload(image) });
   }
-  if (!isCurrent()) throw new Error('登录状态已变化，请重新确认发布。');
-  return api.publishArticle(token, { title, summary, body, coverImagePath, bodyImages });
+  if (!isCurrent()) throw new Error('登录状态已变化，请重新提交。');
+  const payload = { title, summary, body, coverImagePath, bodyImages };
+  if (articleId === null) return api.publishArticle(token, payload);
+  await api.updateArticle(token, articleId, payload);
+  return payload;
 }

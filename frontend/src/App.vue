@@ -242,6 +242,7 @@ onUnmounted(() => { clearInterval(interval); document.body.style.overflow = ''; 
           </summary>
           <div class="account-menu-actions">
             <a v-if="user.id" :href="profileUrl(user.id)" @click="accountMenu.open = false">我的主页</a>
+            <a v-if="user.id" :href="profileUrl(user.id, 'history')" @click="accountMenu.open = false">浏览历史</a>
             <button :disabled="loggingOut || openingSettings" @click="openSettings('profile')">{{ openingSettings ? '正在读取资料…' : '编辑个人资料' }}</button>
             <button :disabled="loggingOut || openingSettings" @click="openSettings('password')">修改密码</button>
             <button :disabled="loggingOut || openingSettings" @click="logout">{{ loggingOut ? '正在退出…' : '退出登录' }}</button>

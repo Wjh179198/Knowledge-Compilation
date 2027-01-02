@@ -1,11 +1,23 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api } from './api.js';
-import { articleUrl, orderedImages, submitArticle } from './article.js';
+import { articleDraft, articleUrl, orderedImages, submitArticle } from './article.js';
 
-const props = defineProps({ token: String });
-const emit = defineEmits(['unauthorized']);
-const draft = reactive({ title: '', summary: '', body: '', cover: null, images: [] });
+const props = defineProps({ token: String, articleId: { type: String, default: null }, initialDraft: Object });
+const emit = defineEmits(['unauthorized', 'saved', 'cancel']);
+const draft = reactive(props.initialDraft ? {
+  ...props.initialDraft, images: props.initialDraft.images.map(image => ({ ...image })),
+} : articleDraft());
+const editing = props.articleId !== null;
+function snapshot() {
+  return JSON.stringify([draft.title, draft.summary, draft.body, draft.cover?.url,
+    draft.images.map(image => [image.url, image.afterLine])]);
+}
+const initial = snapshot();
+const changed = computed(() => snapshot() !== initial);
+function cancel() {
+  if (!changed.value || window.confirm('放弃未保存的修改吗？')) emit('cancel');
+}
 const editor = ref(null);
 const preview = ref(false);
 const busy = ref(false);
@@ -16,18 +28,19 @@ const accept = 'image/jpeg,image/png,image/webp';
 let active = true;
 
 function removeCover() {
-  if (draft.cover) URL.revokeObjectURL(draft.cover.url);
+  if (draft.cover?.file) URL.revokeObjectURL(draft.cover.url);
   draft.cover = null;
 }
 function removeImage(index) {
-  URL.revokeObjectURL(draft.images.splice(index, 1)[0].url);
+  const [image] = draft.images.splice(index, 1);
+  if (image.file) URL.revokeObjectURL(image.url);
 }
 function clearImages() {
   removeCover();
   while (draft.images.length) removeImage(draft.images.length - 1);
 }
 function warnBeforeLeaving(event) {
-  if (!published.value && (draft.title || draft.body || draft.summary || draft.cover || draft.images.length)) {
+  if (props.token && !published.value && changed.value) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -84,7 +97,11 @@ async function publish() {
   busy.value = true;
   const token = props.token;
   try {
-    published.value = await submitArticle(api, token, draft, () => active && props.token === token);
+    const current = () => active && props.token === token;
+    const result = await submitArticle(api, token, draft, current, props.articleId);
+    if (!current()) return;
+    if (editing) return emit('saved', result);
+    published.value = result;
     clearImages();
     if (active) window.scrollTo(0, 0);
   } catch (e) {
@@ -109,10 +126,13 @@ function restart() {
   </section>
   <section v-else class="writer" aria-label="文章编辑器">
     <div class="toolbar">
-      <h1>{{ preview ? '文章预览' : '写文章' }}</h1>
+      <h1>{{ preview ? '文章预览' : editing ? '修改文章' : '写文章' }}</h1>
       <div class="actions">
+        <button v-if="editing" class="button subtle" :disabled="busy" @click="cancel">取消</button>
         <button class="button subtle" :disabled="busy" @click="togglePreview">{{ preview ? '继续编辑' : '预览' }}</button>
-        <button class="button primary" :disabled="busy" @click="publish">{{ busy ? '发布中…' : '发表文章' }}</button>
+        <button class="button primary" :disabled="busy || (editing && !changed)" @click="publish">
+          {{ editing ? (busy ? '保存中…' : '保存修改') : (busy ? '发布中…' : '发表文章') }}
+        </button>
       </div>
     </div>
     <p v-if="error" role="alert" class="form-message error">{{ error }}</p>
@@ -121,7 +141,7 @@ function restart() {
       <h2>{{ draft.title || '未命名文章' }}</h2>
       <p v-if="draft.summary" class="abstract">{{ draft.summary }}</p>
       <template v-for="(block, index) in blocks" :key="index">
-        <img v-if="block.url" :src="block.url" :alt="block.file.name" />
+        <img v-if="block.url" :src="block.url" :alt="block.file?.name || '正文插图'" />
         <div v-else class="text">{{ block.text }}</div>
       </template>
     </article>
@@ -136,8 +156,8 @@ function restart() {
         <textarea ref="editor" v-model="draft.body" class="body" aria-label="文章正文" placeholder="从这里开始写正文，图片将插在光标所在行之后…" />
         <template v-if="draft.images.length">
           <small>填 0 放在文首，同一行按列表顺序显示。修改正文后请核对行号。</small>
-          <div v-for="(image, index) in draft.images" :key="image.url" class="picture">
-            <img :src="image.url" :alt="image.file.name" />
+          <div v-for="(image, index) in draft.images" :key="index" class="picture">
+            <img :src="image.url" :alt="image.file?.name || '正文插图'" />
             <label>第 <input v-model.number="image.afterLine" type="number" min="0" :max="lines.length" /> 行后</label>
             <button @click="removeImage(index)">移除</button>
           </div>
@@ -163,6 +183,7 @@ function restart() {
 .toolbar,.tools,.actions,.picture,h2 { display:flex; align-items:center; justify-content:space-between; gap:12px }
 .toolbar,.actions { margin-bottom:24px }
 .toolbar .actions { margin:0 }
+.toolbar,.toolbar .actions { flex-wrap:wrap }
 .layout { display:grid; grid-template-columns:minmax(0,1fr) 310px; gap:22px; align-items:start; border:0; padding:0; margin:0; min-width:0 }
 .paper { background:white; padding:26px; border:1px solid var(--line); border-radius:14px; min-width:0 }
 .headline,textarea { display:block; font:inherit; color:inherit; width:100%; border:0; padding:0; resize:vertical }

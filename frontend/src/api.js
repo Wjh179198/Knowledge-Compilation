@@ -37,7 +37,7 @@ function validComment(item, articleId, rootId) {
 }
 
 export function usesHomeCursor(section) {
-  return ['articles', 'following', 'followers', 'activities', 'collections', 'liked-articles'].includes(section);
+  return ['articles', 'following', 'followers', 'activities', 'collections', 'history', 'liked-articles'].includes(section);
 }
 
 export function createApi(fetcher = globalThis.fetch) {
@@ -125,6 +125,16 @@ export function createApi(fetcher = globalThis.fetch) {
   }
   return {
     ...chatApi(request, ApiError),
+    async removeHistory(token, id) {
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!isId(id)) throw new ApiError('文章 ID 无效', 400);
+      const { data } = await request('/history/' + id, { base: ARTICLE_BASE, method: 'DELETE', token });
+      if (data?.articleId !== id) throw new ApiError('无法确认浏览记录，请刷新后重试。');
+    },
+    async clearHistory(token) {
+      if (!token) throw new ApiError('请先登录', 401);
+      await request('/history', { base: ARTICLE_BASE, method: 'DELETE', token });
+    },
     uploadImage,
     articleReactions: (token, id) => articleReaction(token, id, 'reactions'),
     setArticleLike: (token, id, enabled) => articleReaction(token, id, 'like', enabled),
@@ -220,6 +230,13 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return data;
     },
+    async updateArticle(token, id, body) {
+      if (!token) throw new ApiError('请先登录', 401);
+      if (!isId(id)) throw new ApiError('文章 ID 无效', 400);
+      const { data } = await request('/' + id, { base: ARTICLE_BASE, method: 'PUT', body, token });
+      if (data?.id !== id) throw new ApiError('无法确认修改结果，请刷新文章核对。');
+      return data;
+    },
     async deleteArticle(token, articleId) {
       if (!token) throw new ApiError('请先登录', 401);
       if (!isId(articleId)) throw new ApiError('文章 ID 无效', 400);
@@ -238,9 +255,9 @@ export function createApi(fetcher = globalThis.fetch) {
       }
       return data;
     },
-    async articleDetail(id) {
+    async articleDetail(id, token) {
       if (!/^[1-9]\d{0,18}$/.test(id)) throw new ApiError('文章 ID 无效', 400);
-      const { data } = await request('/' + id, { base: ARTICLE_BASE });
+      const { data } = await request('/' + id, { base: ARTICLE_BASE, token });
       if (data?.id !== id || typeof data.authorId !== 'string' || !/^[1-9]\d*$/.test(data.authorId) ||
           typeof data.title !== 'string' || typeof data.body !== 'string' ||
           !Array.isArray(data.bodyImages) || !Number.isFinite(Date.parse(data.publishedAt))) {
@@ -272,10 +289,15 @@ export function createApi(fetcher = globalThis.fetch) {
       const query = new URLSearchParams();
       if (position != null) query.set('cursor', position);
       query.set('size', '20');
-      if (['articles', 'collections', 'liked-articles'].includes(section)) {
+      if (['articles', 'collections', 'liked-articles', 'history'].includes(section)) {
         const author = section === 'articles';
-        const path = author ? `/author/${encodeURIComponent(id)}` : `/${encodeURIComponent(id)}/${section}`;
+        const path = section === 'history' ? '/history' :
+          author ? `/author/${encodeURIComponent(id)}` : `/${encodeURIComponent(id)}/${section}`;
         const data = await articlePage(path, query, token, 'GET');
+        if (section === 'history' && data.items.some(item =>
+            typeof item.viewedAt !== 'string' || !Number.isFinite(Date.parse(item.viewedAt)))) {
+          throw new ApiError('浏览时间无效，请重试。');
+        }
         if (author && data.items.some(item => item.authorId !== String(id))) {
           throw new ApiError('文章作者与当前主页不一致。');
         }

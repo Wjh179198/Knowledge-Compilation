@@ -8,7 +8,7 @@ const token = 'test-token';
 const result = data => Response.json({ code: 200, data });
 
 test('主页和栏目可直接打开，长 ID 不丢失精度', () => {
-  for (const section of ['articles', 'collections', 'activities', 'liked-articles', 'following', 'followers']) {
+  for (const section of ['articles', 'collections', 'history', 'activities', 'liked-articles', 'following', 'followers']) {
     assert.deepEqual(readProfile(profileUrl(id, section)), { id, section });
   }
   for (const hash of ['#', '#/user/0', '#/user/3/other', '#/user/../']) assert.equal(readProfile(hash), null);
@@ -54,6 +54,38 @@ test('还有数据时拒绝缺失、非字符串和未向前推进的游标', as
 
 const card = { id, title: '文章', authorId: '2', publishedAt: '2026-12-19T10:30:00Z',
   likeCount: 1, favoriteCount: 0, commentCount: 3 };
+
+test('浏览历史只用登录凭证确定用户，保留文章 ID 和游标精度', async () => {
+  const requests = [];
+  const item = { ...card, viewedAt: '2026-12-21T12:00:00Z' };
+  const cursor = '1797854400000:' + id;
+  const api = createApi(async (url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer ' + token);
+    assert.equal(options.body, undefined);
+    requests.push([options.method, url]);
+    return result(options.method === 'GET' ? { items: [item], hasMore: false, nextCursor: null } : { articleId: id });
+  });
+  assert.deepEqual((await api.homeList('7', 'history', cursor, token)).items, [item]);
+  await api.removeHistory(token, id);
+  await api.clearHistory(token);
+  const path = '/knowledge/compilation/article/history';
+  assert.deepEqual(requests, [
+    ['GET', path + '?cursor=' + encodeURIComponent(cursor) + '&size=20'],
+    ['DELETE', path + '/' + id], ['DELETE', path],
+  ]);
+});
+
+test('浏览历史拒绝游客、错误文章 ID、缺失浏览时间及重复游标', async () => {
+  const data = { items: [card], hasMore: true, nextCursor: '123:4' };
+  const api = createApi(async () => result(data));
+  await assert.rejects(api.removeHistory('', id), { status: 401 });
+  await assert.rejects(api.clearHistory(''), { status: 401 });
+  await assert.rejects(api.removeHistory(token, ''), { status: 400 });
+  await assert.rejects(api.removeHistory(token, id), /确认浏览记录/);
+  await assert.rejects(api.homeList(id, 'history', null, token), /浏览时间/);
+  data.items = [{ ...card, viewedAt: card.publishedAt }];
+  await assert.rejects(api.homeList(id, 'history', '123:4', token), /游标/);
+});
 
 for (const section of ['liked-articles', 'collections']) {
   test(section + ' 仅需文章发布时间，允许不同作者，重试保留游标', async () => {

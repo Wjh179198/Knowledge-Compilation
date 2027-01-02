@@ -17,7 +17,7 @@ const stats = [
   ['following', '关注', 'followingCount'], ['followers', '粉丝', 'followerCount'], ['articles', '文章', 'articleCount'],
 ];
 const empty = {
-  articles: '还没有发表文章', collections: '还没有收藏', activities: '暂无动态',
+  articles: '还没有发表文章', collections: '还没有收藏', activities: '暂无动态', history: '还没有浏览记录',
   'liked-articles': '还没有点赞的文章', following: '还没有关注其他用户', followers: '还没有粉丝',
 };
 const id = props.route.id; // App 在主页用户变化时重建组件
@@ -26,8 +26,12 @@ const people = computed(() => ['following', 'followers'].includes(section.value)
 const self = computed(() => String(props.viewer?.id) === id);
 const tabs = computed(() => ({
   articles: '文章', activities: '动态', ...(self.value ? { collections: '收藏' } : {}), 'liked-articles': '点赞的文章',
+  ...(self.value ? { history: '浏览历史' } : {}),
 }));
-const privateList = computed(() => section.value === 'collections' && !self.value);
+const historyPage = computed(() => section.value === 'history');
+const privateList = computed(() => (section.value === 'collections' || historyPage.value) && !self.value);
+const clearing = ref(false);
+const clearError = ref('');
 const reaction = computed(() => {
   if (section.value === 'collections') return { label: '收藏', remove: api.setArticleFavorite };
   if (section.value === 'liked-articles') return { label: '点赞', remove: api.setArticleLike };
@@ -138,7 +142,7 @@ async function toggleTarget(card) {
 }
 
 async function loadMore() {
-  if (busy.value || !props.token || privateList.value) return;
+  if (busy.value || clearing.value || !props.token || privateList.value) return;
   const version = generation;
   busy.value = true;
   listError.value = '';
@@ -159,13 +163,36 @@ async function loadMore() {
   }
 }
 
-async function removeReaction(articleId) {
-  if (!self.value || !reaction.value || removing.has(articleId)) return;
+async function clearHistory() {
+  if (!self.value || !historyPage.value || clearing.value || busy.value || removing.size) return;
+  if (!window.confirm('确定清空所有浏览历史吗？清空后无法恢复。')) return;
+  const version = generation;
+  clearing.value = true;
+  clearError.value = '';
+  try {
+    await api.clearHistory(props.token);
+    if (version !== generation) return;
+    items.value = [];
+    seenIds.clear();
+    cursor = null;
+    more.value = false;
+    listError.value = '';
+    removeErrors.clear();
+  } catch (error) {
+    if (version === generation) fail(error, clearError);
+  } finally {
+    if (version === generation) clearing.value = false;
+  }
+}
+
+async function removeItem(articleId) {
+  if (!self.value || clearing.value || removing.has(articleId)) return;
   const version = generation;
   removing.add(articleId);
   removeErrors.delete(articleId);
   try {
-    await reaction.value.remove(props.token, articleId, false);
+    if (historyPage.value) await api.removeHistory(props.token, articleId);
+    else await reaction.value.remove(props.token, articleId, false);
     if (version !== generation) return;
     items.value = items.value.filter(item => item.id !== articleId);
     if (!items.value.length && more.value) void loadMore();
@@ -180,6 +207,8 @@ async function removeReaction(articleId) {
 
 function resetList() {
   generation++;
+  clearing.value = false;
+  clearError.value = '';
   for (const [key, card] of targets) {
     if (!card.pending) targets.delete(key);
   }
@@ -267,13 +296,21 @@ onUnmounted(() => { active = false; generation++; });
           <a v-for="(label, key) in tabs" :key="key" :href="profileUrl(id, key)"
              :aria-current="section === key ? 'page' : undefined">{{ label }}</a>
         </nav>
-        <div v-if="privateList" class="blank">收藏仅本人可见</div>
-        <ArticleList v-else-if="(section === 'articles' || reaction) && items.length" class="profile-articles" :articles="items">
+        <div v-if="historyPage && self && items.length" class="reaction-meta history-tools">
+          <span>按最近浏览时间排序 · 仅自己可见</span>
+          <button :disabled="clearing || busy || removing.size > 0" @click="clearHistory">
+            {{ clearing ? '清空中…' : '清空历史' }}
+          </button>
+          <span v-if="clearError" role="alert">{{ clearError }}</span>
+        </div>
+        <div v-if="privateList" class="blank">{{ historyPage ? '浏览历史' : '收藏' }}仅本人可见</div>
+        <ArticleList v-else-if="(section === 'articles' || reaction || historyPage) && items.length" class="profile-articles" :articles="items">
           <template #footer="{ article }">
-            <div v-if="reaction && self" class="reaction-meta">
-              <button type="button" :disabled="removing.has(article.id)"
-                      :aria-label="'取消' + reaction.label + '《' + article.title + '》'" @click="removeReaction(article.id)">
-                {{ removing.has(article.id) ? '处理中…' : '取消' + reaction.label }}
+            <div v-if="(reaction || historyPage) && self" class="reaction-meta">
+              <time v-if="historyPage" :datetime="article.viewedAt">浏览于 {{ formatTime(article.viewedAt) }}</time>
+              <button type="button" :disabled="clearing || removing.has(article.id)"
+                      :aria-label="(historyPage ? '删除浏览记录' : '取消' + reaction.label) + '《' + article.title + '》'" @click="removeItem(article.id)">
+                {{ removing.has(article.id) ? '处理中…' : historyPage ? '删除记录' : '取消' + reaction.label }}
               </button>
               <span v-if="removeErrors.has(article.id)" role="alert">{{ removeErrors.get(article.id) }}</span>
             </div>
@@ -362,7 +399,8 @@ p { margin: 4px 0 0; font-size: 13px; color: #676b61; white-space: pre-line; }
 .stats strong { color: #292b26; margin-right: 9px; font-size: 19px; font-variant-numeric: tabular-nums; }
 .panel { margin-top: 22px; }
 .panel .profile-articles { border: 0; border-radius: 0; padding: 0; }
-.tabs { gap: 32px; border-bottom: 1px solid var(--line); padding: 0 30px; font-size: 15px; }
+.tabs { gap: 32px; border-bottom: 1px solid var(--line); padding: 0 30px; font-size: 15px; white-space: nowrap; overflow-x: auto; }
+.history-tools { padding: 0 20px; justify-content: space-between; }
 .tabs a { padding: 17px 0 15px; border-bottom: 2px solid transparent; }
 .tabs [aria-current] { font-weight: 600; color: var(--accent); border-color: currentColor; }
 .stats a:hover strong, .stats [aria-current] strong, a:hover, .warning, .feedback button, .activity > a { color: var(--accent); }

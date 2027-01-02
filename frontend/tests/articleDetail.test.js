@@ -18,6 +18,18 @@ test('详情保留长 ID，游客通过网关获取全文', async () => {
   assert.deepEqual(await api.articleDetail(id), data);
 });
 
+test('登录用户通过带凭证的详情请求记录历史，无独立写入请求', async () => {
+  const requests = [];
+  const api = createApi(async (url, options) => {
+    requests.push([url, options.method, options.headers.Authorization]);
+    return Response.json({ code: 200, data: {
+      id: '42', authorId: '7', title: '标题', body: '全文', bodyImages: [], publishedAt: '2026-12-20T08:30:00Z',
+    } });
+  });
+  await api.articleDetail('42', 'token');
+  assert.deepEqual(requests, [['/knowledge/compilation/article/42', 'GET', 'Bearer token']]);
+});
+
 test('文首和文末插图、同一位置多图、空行和纯文本都按原顺序显示', () => {
   const image = (afterLine, sortOrder, imagePath) => ({ afterLine, sortOrder, imagePath });
   const blocks = articleBlocks('<b>正文</b>\r\n\n结尾', [

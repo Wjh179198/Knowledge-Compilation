@@ -1,9 +1,10 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { api } from './api.js';
 import ArticleComments from './ArticleComments.vue';
 import ArticleReactions from './ArticleReactions.vue';
-import { articleBlocks } from './article.js';
+import ArticleEditor from './ArticleEditor.vue';
+import { articleBlocks, articleDraft } from './article.js';
 import { profileUrl } from './profileRoute.js';
 import { validAvatarUrl } from './validation.js';
 
@@ -15,15 +16,40 @@ const deleting = ref(false);
 const deleteError = ref('');
 const ownArticle = computed(() => props.token && props.currentUserId === article.value?.authorId);
 const article = ref(null);
+const editDraft = ref(null);
+const saved = ref(false);
+function startEdit() {
+  if (!ownArticle.value || deleting.value) return;
+  saved.value = false;
+  deleteError.value = '';
+  try {
+    editDraft.value = articleDraft(article.value);
+    window.scrollTo(0, 0);
+  } catch (failure) {
+    deleteError.value = failure.message;
+  }
+}
+function finishEdit(changes) {
+  if (changes) {
+    Object.assign(article.value, changes);
+    saved.value = true;
+  }
+  editDraft.value = null;
+  window.scrollTo(0, 0);
+}
 const error = ref(null);
 const blocks = computed(() => articleBlocks(article.value.body, article.value.bodyImages));
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'long', timeStyle: 'short' });
 
-async function load() {
+async function load(token = props.token) {
   error.value = null;
   try {
-    article.value = await api.articleDetail(props.id);
+    article.value = await api.articleDetail(props.id, token);
   } catch (failure) {
+    if (failure.status === 401 && token) {
+      if (token === props.token) emit('unauthorized', failure.message);
+      return load('');
+    }
     error.value = failure;
   }
 }
@@ -44,18 +70,25 @@ async function removeArticle() {
     deleting.value = false;
   }
 }
-onMounted(load);
+// 等账号恢复后再查询详情，避免先以游客身份读取再重复计数。
+watch(() => props.restoring, restoring => {
+  if (!restoring) void load();
+}, { immediate: true });
 </script>
 
 <template>
   <section v-if="error" class="empty-state">
     <h1 role="alert">{{ error.message }}</h1>
     <a v-if="error.status === 404" class="button primary" href="/">返回首页</a>
-    <button v-else type="button" class="button primary" @click="load">重新加载</button>
+    <button v-else type="button" class="button primary" @click="load()">重新加载</button>
   </section>
   <p v-else-if="!article" role="status">正在加载文章…</p>
-  <article v-else class="reader">
+  <ArticleEditor v-if="editDraft" v-show="ownArticle" :token="ownArticle ? token : ''"
+                 :article-id="id" :initial-draft="editDraft" @saved="finishEdit" @cancel="finishEdit()"
+                 @unauthorized="emit('unauthorized', $event)" />
+  <article v-if="article" v-show="!editDraft || !ownArticle" class="reader">
     <header>
+      <p v-if="saved" role="status">文章已更新</p>
       <h1>{{ article.title }}</h1>
       <div class="byline">
         <a :href="profileUrl(article.authorId)">
@@ -65,6 +98,7 @@ onMounted(load);
         </a>
         <time :datetime="article.publishedAt">{{ dateFormat.format(new Date(article.publishedAt)) }}</time>
         <span>{{ article.viewCount }} 阅读</span>
+        <button v-if="ownArticle" :disabled="deleting" @click="startEdit">修改文章</button>
         <button v-if="ownArticle" :disabled="deleting" @click="removeArticle">
           {{ deleting ? '删除中…' : '删除文章' }}
         </button>
